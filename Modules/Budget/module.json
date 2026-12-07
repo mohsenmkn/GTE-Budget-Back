@@ -1,0 +1,12 @@
+{
+    "name": "Budget",
+    "alias": "budget",
+    "description": "مدیریت چرخه و دوره‌های بودجه‌ریزی",
+    "keywords": [],
+    "priority": 0,
+    "providers": [
+        "Modules\\Budget\\App\\Providers\\BudgetServiceProvider",
+        "Modules\\Budget\\App\\Providers\\RouteServiceProvider"
+    ],
+    "files": []
+}

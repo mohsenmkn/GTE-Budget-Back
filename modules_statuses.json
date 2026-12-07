@@ -1,0 +1,9 @@
+{
+    "Auth": true,
+    "HR": true,
+    "User": true,
+    "Acl": true,
+    "Budget": true,
+    "Payroll": true,
+    "Attendance": true
+}
