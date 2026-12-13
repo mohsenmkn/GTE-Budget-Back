@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Modules\Acl\App\Models\Group;
 use Modules\Acl\App\Services\GroupSyncService;
+use Modules\HR\App\Models\EmployeePosition;
 
 class GroupController extends Controller
 {
@@ -21,7 +22,7 @@ class GroupController extends Controller
     public function index(Request $request): JsonResponse
     {
         $groups = Group::withCount(['roles', 'users'])
-            ->with('roles:id,name')
+            ->with(['roles:id,name', 'organizationalUnit:id,title'])
             ->orderBy('sort_order')
             ->orderBy('title')
             ->get()
@@ -30,6 +31,8 @@ class GroupController extends Controller
                 'name'              => $g->name,
                 'title'             => $g->title,
                 'description'       => $g->description,
+                'organizational_unit_id' => $g->organizational_unit_id,
+                'organizational_unit_title' => $g->organizationalUnit?->title,
                 'color'             => $g->color,
                 'icon'              => $g->icon,
                 'is_active'         => $g->is_active,
@@ -53,7 +56,7 @@ class GroupController extends Controller
         $groups = Group::active()
             ->orderBy('sort_order')
             ->orderBy('title')
-            ->get(['id', 'name', 'title', 'color', 'icon']);
+            ->get(['id', 'name', 'title', 'color', 'icon', 'organizational_unit_id']);
 
         return response()->json(['data' => $groups]);
     }
@@ -63,7 +66,7 @@ class GroupController extends Controller
      */
     public function show(Group $group): JsonResponse
     {
-        $group->load(['roles:id,name', 'users:id,name,mobile,personnel_code']);
+        $group->load(['roles:id,name', 'users:id,name,mobile,personnel_code', 'organizationalUnit:id,title']);
 
         return response()->json([
             'data' => [
@@ -71,6 +74,8 @@ class GroupController extends Controller
                 'name'              => $group->name,
                 'title'             => $group->title,
                 'description'       => $group->description,
+                'organizational_unit_id' => $group->organizational_unit_id,
+                'organizational_unit_title' => $group->organizationalUnit?->title,
                 'color'             => $group->color,
                 'icon'              => $group->icon,
                 'is_active'         => $group->is_active,
@@ -97,6 +102,7 @@ class GroupController extends Controller
             'name'        => ['required', 'string', 'max:50', 'unique:groups,name'],
             'title'       => ['required', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:500'],
+            'organizational_unit_id' => ['nullable', 'integer', 'exists:organizational_units,id'],
             'color'       => ['nullable', 'string', 'max:7'],
             'icon'        => ['nullable', 'string', 'max:50'],
             'sort_order'  => ['nullable', 'integer', 'min:0'],
@@ -112,7 +118,7 @@ class GroupController extends Controller
 
         return response()->json([
             'message' => 'گروه با موفقیت ایجاد شد',
-            'data'    => $group->load('roles:id,name'),
+            'data'    => $group->load(['roles:id,name', 'organizationalUnit:id,title']),
         ], 201);
     }
 
@@ -126,6 +132,7 @@ class GroupController extends Controller
                 Rule::unique('groups')->ignore($group->id)],
             'title'       => ['sometimes', 'required', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:500'],
+            'organizational_unit_id' => ['nullable', 'integer', 'exists:organizational_units,id'],
             'color'       => ['nullable', 'string', 'max:7'],
             'icon'        => ['nullable', 'string', 'max:50'],
             'is_active'   => ['nullable', 'boolean'],
@@ -133,6 +140,30 @@ class GroupController extends Controller
             'role_ids'    => ['nullable', 'array'],
             'role_ids.*'  => ['integer', 'exists:roles,id'],
         ]);
+
+        $requestedUnitId = $validated['organizational_unit_id'] ?? null;
+        $unitChanged = $requestedUnitId
+            ? (int) $requestedUnitId !== (int) $group->organizational_unit_id
+            : $group->organizational_unit_id !== null;
+
+        if ($request->has('organizational_unit_id') && $unitChanged) {
+            $newUnitId = $requestedUnitId;
+            if ($newUnitId && $group->users()->exists()) {
+                $memberIds = $group->users()->pluck('users.id');
+                $membersInUnit = EmployeePosition::query()
+                    ->where('organizational_unit_id', $newUnitId)
+                    ->whereIn('user_id', $memberIds)
+                    ->distinct()
+                    ->pluck('user_id');
+
+                if ($membersInUnit->count() !== $memberIds->unique()->count()) {
+                    return response()->json([
+                        'message' => 'ابتدا اعضایی را که در واحد انتخاب‌شده سمت ندارند از گروه حذف کنید.',
+                        'errors' => ['organizational_unit_id' => ['واحد گروه با واحد برخی اعضای فعلی سازگار نیست.']],
+                    ], 422);
+                }
+            }
+        }
 
         $group->update($validated);
 
@@ -149,7 +180,7 @@ class GroupController extends Controller
 
         return response()->json([
             'message' => 'گروه با موفقیت ویرایش شد',
-            'data'    => $group->fresh()->load('roles:id,name'),
+            'data'    => $group->fresh()->load(['roles:id,name', 'organizationalUnit:id,title']),
         ]);
     }
 
@@ -172,7 +203,9 @@ class GroupController extends Controller
     {
         $validated = $request->validate([
             'user_ids'   => ['required', 'array', 'min:1'],
-            'user_ids.*' => ['integer', 'exists:users,id'],
+            'user_ids.*' => $group->organizational_unit_id
+                ? ['integer', 'distinct', Rule::exists('employee_positions', 'user_id')->where('organizational_unit_id', $group->organizational_unit_id)]
+                : ['integer', 'distinct', 'exists:users,id'],
             'mode'       => ['nullable', 'in:sync,append'], // sync = جایگزین، append = اضافه
         ]);
 

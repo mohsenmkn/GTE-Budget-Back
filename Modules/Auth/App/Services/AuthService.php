@@ -124,9 +124,6 @@ class AuthService
             "templateID" => (int) config('services.msgway.template_id_default', 0),
             "params" => [
                 $code,
-                "راه پیام",
-                "msgway.com"
-
             ]
         ];
         try {

@@ -5,6 +5,7 @@ namespace Modules\Auth\App\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use App\Services\BudgetAccessService;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -217,6 +218,7 @@ class AuthController extends Controller
                 'email' => $user->email ?? null,
                 'roles' => $user->getRoleNames()->values(),
                 'permissions' => $user->getAllPermissions()->pluck('name')->values(),
+                'budget_access' => app(BudgetAccessService::class)->canEnter($user),
             ],
         ]);
     }

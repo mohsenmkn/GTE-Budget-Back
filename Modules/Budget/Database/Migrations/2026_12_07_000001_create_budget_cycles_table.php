@@ -12,8 +12,8 @@ return new class extends Migration
             $table->id();
             $table->string('name', 150);
             $table->string('fiscal_year', 10)->index();
-            $table->date('starts_on')->nullable();
-            $table->date('ends_on')->nullable();
+            $table->date('starts_on');
+            $table->date('ends_on');
             $table->string('status', 20)->default('draft')->index();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
