@@ -5,13 +5,21 @@ use Modules\Budget\App\Http\Controllers\BudgetCycleController;
 use Modules\Budget\App\Http\Controllers\BudgetPerformanceController;
 use Modules\Budget\App\Http\Controllers\BudgetPlanningController;
 use Modules\Budget\App\Http\Controllers\BudgetStrategyController;
+use Modules\Budget\App\Http\Controllers\BudgetMoneySettingsController;
+use Modules\Budget\App\Http\Middleware\ScaleBudgetMoney;
 
-Route::middleware(['auth:sanctum', 'user.can_login', 'permission:budget.access.enter', 'budget.position'])
+Route::middleware(['auth:sanctum', 'user.can_login', 'permission:budget.access.enter', 'budget.position', ScaleBudgetMoney::class])
     ->prefix('v1/budget')
     ->name('budget.')
     ->group(function () {
         Route::get('/dashboard', [BudgetPlanningController::class, 'dashboard'])
             ->middleware('permission:budget.planning.read');
+        Route::get('/money-settings', [BudgetMoneySettingsController::class, 'show'])
+            ->middleware('permission:budget.planning.read');
+        Route::put('/money-settings', [BudgetMoneySettingsController::class, 'update'])
+            ->middleware('permission:budget.cycles.update');
+        Route::post('/currencies', [BudgetMoneySettingsController::class, 'storeCurrency'])
+            ->middleware('permission:budget.cycles.update');
         Route::get('/reports/{cycle}', [BudgetPlanningController::class, 'report'])
             ->middleware('permission:budget.reports.read');
         Route::get('/reports/{cycle}/export', [BudgetPlanningController::class, 'exportReport'])
@@ -60,6 +68,10 @@ Route::middleware(['auth:sanctum', 'user.can_login', 'permission:budget.access.e
         Route::get('/activities', [BudgetPlanningController::class, 'activities'])
             ->middleware('permission:budget.planning.read');
         Route::get('/performance/worklist', [BudgetPerformanceController::class, 'worklist'])
+            ->middleware('permission:budget.performance.read');
+        Route::get('/performance/{cycle}/summary', [BudgetPerformanceController::class, 'summary'])
+            ->middleware('permission:budget.performance.read');
+        Route::get('/performance/{cycle}/summary/export', [BudgetPerformanceController::class, 'exportSummaryExcel'])
             ->middleware('permission:budget.performance.read');
         Route::get('/performance/{cycle}', [BudgetPerformanceController::class, 'show'])
             ->middleware('permission:budget.performance.read');

@@ -17,7 +17,7 @@ class BudgetCycle extends Model
     public const STATUS_OPEN = 'open';
     public const STATUS_CLOSED = 'closed';
 
-    protected $fillable = ['name', 'fiscal_year', 'starts_on', 'ends_on', 'status', 'created_by'];
+    protected $fillable = ['name', 'fiscal_year', 'currency_id', 'starts_on', 'ends_on', 'status', 'created_by'];
 
     protected $appends = ['starts_on_jalali', 'ends_on_jalali'];
 
@@ -34,6 +34,11 @@ class BudgetCycle extends Model
     public function versions(): HasMany
     {
         return $this->hasMany(BudgetVersion::class, 'budget_cycle_id');
+    }
+
+    public function currency(): BelongsTo
+    {
+        return $this->belongsTo(BudgetCurrency::class, 'currency_id');
     }
 
     public function proposals(): HasMany

@@ -33,7 +33,7 @@ class BudgetStrategyController extends Controller
     {
         $tree = BudgetStrategy::query()
             ->with([
-                'objectives.kpis',
+                'objectives.kpis.unit:id,title',
                 'objectives.programs.projects.activities.unit:id,title',
             ])
             ->orderBy('code')
@@ -117,6 +117,7 @@ class BudgetStrategyController extends Controller
         }
         if ($definition['table'] === 'budget_kpis') {
             $rules += [
+                'organizational_unit_id' => ['required', 'integer', Rule::exists('organizational_units', 'id')->where('is_active', true)],
                 'unit_of_measure' => ['nullable', 'string', 'max:50'],
                 'baseline_value' => ['nullable', 'numeric', 'min:0', 'max:999999999999999.999'],
                 'target_value' => ['nullable', 'numeric', 'min:0', 'max:999999999999999.999'],
@@ -126,7 +127,7 @@ class BudgetStrategyController extends Controller
         }
         if ($definition['table'] === 'budget_activities') {
             $rules += [
-                'organizational_unit_id' => ['nullable', 'integer', Rule::exists('organizational_units', 'id')->where('is_active', true)],
+                'organizational_unit_id' => ['required', 'integer', Rule::exists('organizational_units', 'id')->where('is_active', true)],
                 'output_unit' => ['nullable', 'string', 'max:50'],
                 'planned_quantity' => ['nullable', 'numeric', 'min:0', 'max:999999999999999.999'],
             ];

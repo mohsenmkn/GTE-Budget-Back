@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Modules\Budget\App\Models\BudgetCycle;
+use Modules\Budget\App\Models\BudgetMoneySettings;
 use Modules\Budget\App\Models\BudgetActivity;
 use Modules\Budget\App\Models\BudgetProposal;
 use Modules\Budget\App\Models\BudgetScenario;
@@ -40,9 +41,9 @@ class BudgetPlanningController extends Controller
             ->selectRaw('status, COUNT(*) as proposal_count')
             ->groupBy('status')
             ->pluck('proposal_count', 'status');
-        $cycles = BudgetCycle::query()
+        $cycles = BudgetCycle::query()->with('currency:id,code,name,symbol,decimal_places')
             ->orderByDesc('fiscal_year')->orderByDesc('id')
-            ->get(['id', 'name', 'fiscal_year', 'starts_on', 'ends_on', 'status'])
+            ->get(['id', 'name', 'fiscal_year', 'currency_id', 'starts_on', 'ends_on', 'status'])
             ->map(function (BudgetCycle $cycle) use ($cycleTotals) {
                 $summary = $cycleTotals->get($cycle->id);
                 $cycle->setAttribute('proposal_count', (int) ($summary?->proposal_count ?? 0));
@@ -50,10 +51,18 @@ class BudgetPlanningController extends Controller
                 return $cycle;
             });
 
+        $amountsByCurrency = $cycles->groupBy('currency_id')->map(function ($currencyCycles) {
+            $currency = $currencyCycles->first()->currency;
+            return [
+                'currency' => $currency,
+                'requested_amount' => (float) $currencyCycles->sum('requested_amount'),
+            ];
+        })->values();
+
         return response()->json(['data' => [
             'unit_title' => $this->canViewAllUnits($request->user()) ? null : $request->user()->employeePosition?->unit?->title,
             'proposal_count' => (int) $cycleTotals->sum('proposal_count'),
-            'requested_amount' => (float) $cycleTotals->sum('requested_amount'),
+            'requested_amounts' => $amountsByCurrency,
             'statuses' => $statusCounts,
             'cycles' => $cycles,
         ]]);
@@ -67,12 +76,21 @@ class BudgetPlanningController extends Controller
     public function exportReport(Request $request, BudgetCycle $cycle): StreamedResponse
     {
         $report = $this->buildBudgetReport($request, $cycle);
+        $moneySettings = BudgetMoneySettings::current();
+        $scale = (float) $moneySettings->display_scale;
+        $currency = $cycle->currency()->first(['id', 'code', 'name', 'symbol']);
+        $moneyUnit = trim($moneySettings->scale_label . ' ' . ($currency?->symbol ?: $currency?->code));
         $headers = array_merge(
             ['واحد سازمانی', 'عنوان پیشنهاد', 'وضعیت', 'نسخه', 'سناریو', 'مبلغ کل'],
             array_map(fn ($period) => 'ماه ' . $period['period_number'] . ' (' . $period['starts_on_jalali'] . ')', $report['periods'])
         );
 
-        return response()->streamDownload(function () use ($report, $headers) {
+        $headers[5] .= ' (' . $moneyUnit . ')';
+        foreach (array_keys($report['periods']) as $index) {
+            $headers[6 + $index] .= ' (' . $moneyUnit . ')';
+        }
+
+        return response()->streamDownload(function () use ($report, $headers, $scale) {
             $output = fopen('php://output', 'w');
             fwrite($output, "\xEF\xBB\xBF");
             fputcsv($output, $headers);
@@ -83,16 +101,16 @@ class BudgetPlanningController extends Controller
                     $this->safeCsvText($proposal['status_label']),
                     $this->safeCsvText($proposal['version_name']),
                     $this->safeCsvText($proposal['scenario_name']),
-                    $proposal['requested_amount'],
+                    $proposal['requested_amount'] / $scale,
                 ];
                 foreach ($report['periods'] as $period) {
-                    $row[] = $proposal['monthly_amounts'][$period['period_number']] ?? 0;
+                    $row[] = ($proposal['monthly_amounts'][$period['period_number']] ?? 0) / $scale;
                 }
                 fputcsv($output, $row);
             }
-            $totalRow = ['جمع کل', '', '', '', '', $report['summary']['requested_amount']];
+            $totalRow = ['جمع کل', '', '', '', '', $report['summary']['requested_amount'] / $scale];
             foreach ($report['periods'] as $period) {
-                $totalRow[] = $report['summary']['monthly_amounts'][$period['period_number']] ?? 0;
+                $totalRow[] = ($report['summary']['monthly_amounts'][$period['period_number']] ?? 0) / $scale;
             }
             fputcsv($output, $totalRow);
             fclose($output);
@@ -197,7 +215,7 @@ class BudgetPlanningController extends Controller
         }
 
         return [
-            'cycle' => ['id' => $cycle->id, 'name' => $cycle->name, 'fiscal_year' => $cycle->fiscal_year],
+            'cycle' => ['id' => $cycle->id, 'name' => $cycle->name, 'fiscal_year' => $cycle->fiscal_year, 'currency' => $cycle->currency()->first(['id', 'code', 'name', 'symbol', 'decimal_places'])],
             'filters' => ['version_id' => $filters['version_id'] ?? null, 'scenario_id' => $filters['scenario_id'] ?? null, 'unit_id' => $visibleUnitId ?: null, 'status' => $filters['status'] ?? 'approved'],
             'periods' => $periods,
             'summary' => [
@@ -426,7 +444,7 @@ class BudgetPlanningController extends Controller
             ->pluck('organizational_unit_id', 'id');
         foreach ($data['items'] as $index => $item) {
             $activityUnitId = $activityUnits->get($item['activity_id']);
-            if ($activityUnitId !== null && (int) $activityUnitId !== (int) $data['organizational_unit_id']) {
+            if ($activityUnitId === null || (int) $activityUnitId !== (int) $data['organizational_unit_id']) {
                 throw ValidationException::withMessages(["items.{$index}.activity_id" => 'فعالیت انتخاب‌شده به واحد سازمانی دیگری تعلق دارد.']);
             }
         }
@@ -593,9 +611,7 @@ class BudgetPlanningController extends Controller
             ->with('project.program.objective')
             ->where('is_active', true)
             ->when(!$unitId, fn ($query) => $query->whereRaw('1 = 0'))
-            ->when($unitId, fn ($query) => $query->where(function ($query) use ($unitId) {
-                $query->whereNull('organizational_unit_id')->orWhere('organizational_unit_id', $unitId);
-            }))
+            ->when($unitId, fn ($query) => $query->where('organizational_unit_id', $unitId))
             ->orderBy('code')
             ->get()
             ->map(fn (BudgetActivity $activity) => [

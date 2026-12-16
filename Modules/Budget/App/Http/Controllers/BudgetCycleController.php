@@ -7,7 +7,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\DB;
 use Modules\Budget\App\Models\BudgetCycle;
+use Modules\Budget\App\Models\BudgetMoneySettings;
 use Morilog\Jalali\Jalalian;
 use Throwable;
 
@@ -16,7 +18,7 @@ class BudgetCycleController extends Controller
     public function index(): JsonResponse
     {
         return response()->json([
-            'data' => BudgetCycle::query()
+            'data' => BudgetCycle::query()->with('currency:id,code,name,symbol,decimal_places')
                 ->orderByDesc('fiscal_year')
                 ->orderByDesc('id')
                 ->get(),
@@ -32,6 +34,7 @@ class BudgetCycleController extends Controller
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
+            'currency_id' => ['nullable', 'integer', Rule::exists('budget_currencies', 'id')->where('is_active', true)],
             'starts_on' => ['required', 'string', 'regex:/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/'],
             'ends_on' => ['required', 'string', 'regex:/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/'],
         ]);
@@ -44,6 +47,7 @@ class BudgetCycleController extends Controller
 
         $cycle = BudgetCycle::create([
             'name' => $data['name'],
+            'currency_id' => $data['currency_id'] ?? BudgetMoneySettings::current()->default_currency_id,
             'fiscal_year' => $startYear . '-' . $endYear,
             'starts_on' => $startsOn,
             'ends_on' => $endsOn,
@@ -51,12 +55,12 @@ class BudgetCycleController extends Controller
             'created_by' => $request->user()->id,
         ]);
 
-        return response()->json(['data' => $cycle], 201);
+        return response()->json(['data' => $cycle->load('currency:id,code,name,symbol,decimal_places')], 201);
     }
 
     public function show(BudgetCycle $cycle): JsonResponse
     {
-        return response()->json(['data' => $cycle]);
+        return response()->json(['data' => $cycle->load('currency:id,code,name,symbol,decimal_places')]);
     }
 
     public function update(Request $request, BudgetCycle $cycle): JsonResponse
@@ -79,10 +83,20 @@ class BudgetCycleController extends Controller
 
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:150'],
+            'currency_id' => ['sometimes', 'required', 'integer', Rule::exists('budget_currencies', 'id')->where('is_active', true)],
             'starts_on' => ['sometimes', 'required', 'string', 'regex:/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/'],
             'ends_on' => ['sometimes', 'required', 'string', 'regex:/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/'],
             'status' => ['sometimes', Rule::in($allowedTransitions)],
         ]);
+
+        if (isset($data['currency_id']) && (int) $data['currency_id'] !== (int) $cycle->currency_id) {
+            $hasFinancialData = $cycle->proposals()->exists()
+                || DB::table('budget_activity_performances')->where('budget_cycle_id', $cycle->id)->exists()
+                || DB::table('budget_kpi_performances')->where('budget_cycle_id', $cycle->id)->exists();
+            if ($hasFinancialData) {
+                throw ValidationException::withMessages(['currency_id' => 'پس از ثبت پیشنهاد یا عملکرد، ارز دوره قابل تغییر نیست.']);
+            }
+        }
 
         $startYear = (int) Jalalian::fromDateTime($cycle->starts_on)->getYear();
         $endYear = (int) Jalalian::fromDateTime($cycle->ends_on)->getYear();
@@ -109,7 +123,7 @@ class BudgetCycleController extends Controller
 
         $cycle->update($data);
 
-        return response()->json(['data' => $cycle->fresh()]);
+        return response()->json(['data' => $cycle->fresh()->load('currency:id,code,name,symbol,decimal_places')]);
     }
 
     public function destroy(BudgetCycle $cycle): JsonResponse

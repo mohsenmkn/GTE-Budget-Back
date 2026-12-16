@@ -8,11 +8,14 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Maatwebsite\Excel\Facades\Excel;
+use Modules\Budget\App\Exports\BudgetPerformanceExport;
 use Modules\Budget\App\Models\BudgetActivity;
 use Modules\Budget\App\Models\BudgetActivityPerformance;
 use Modules\Budget\App\Models\BudgetCycle;
 use Modules\Budget\App\Models\BudgetKpi;
 use Modules\Budget\App\Models\BudgetKpiPerformance;
+use Modules\Budget\App\Models\BudgetMoneySettings;
 use Modules\Budget\App\Models\BudgetPerformanceEvent;
 use Modules\Budget\App\Models\BudgetPerformanceSubmission;
 use Modules\Budget\App\Models\BudgetProposalItem;
@@ -93,9 +96,9 @@ class BudgetPerformanceController extends Controller
 
         $activityEntries = BudgetActivityPerformance::query()->where('budget_cycle_id', $cycle->id)
             ->where('organizational_unit_id', $unitId)->get()->keyBy(fn ($row) => $row->activity_id . ':' . $row->period_number);
-        $activities = BudgetActivity::query()->with('project.program.objective')
+        $activities = BudgetActivity::query()->with(['unit:id,title', 'project.program.objective'])
             ->where('is_active', true)
-            ->where(fn ($query) => $query->whereNull('organizational_unit_id')->orWhere('organizational_unit_id', $unitId))
+            ->where('organizational_unit_id', $unitId)
             ->orderBy('code')->get()->map(function (BudgetActivity $activity) use ($periods, $activityBudget, $activityEntries) {
                 return [
                     'id' => $activity->id,
@@ -136,12 +139,15 @@ class BudgetPerformanceController extends Controller
             ];
             return $period;
         }, $periods);
-        $kpis = BudgetKpi::query()->with('objective:id,title')->where('is_active', true)->orderBy('code')->get()
+        $kpis = BudgetKpi::query()->with(['objective:id,title', 'unit:id,title'])
+            ->where('is_active', true)->where('organizational_unit_id', $unitId)->orderBy('code')->get()
             ->map(fn (BudgetKpi $kpi) => [
                 'id' => $kpi->id,
                 'code' => $kpi->code,
                 'title' => $kpi->title,
                 'objective_title' => $kpi->objective?->title,
+                'organizational_unit_id' => $kpi->organizational_unit_id,
+                'unit_title' => $kpi->unit?->title,
                 'unit_of_measure' => $kpi->unit_of_measure,
                 'baseline_value' => $kpi->baseline_value,
                 'target_value' => $kpi->target_value,
@@ -153,12 +159,237 @@ class BudgetPerformanceController extends Controller
             ]);
 
         return response()->json(['data' => [
-            'cycle' => ['id' => $cycle->id, 'name' => $cycle->name],
+            'cycle' => ['id' => $cycle->id, 'name' => $cycle->name, 'currency' => $cycle->currency()->first(['id', 'code', 'name', 'symbol', 'decimal_places'])],
             'unit_id' => (int) $unitId,
             'periods' => $periods,
             'activities' => $activities,
             'kpis' => $kpis,
         ]]);
+    }
+
+    public function summary(Request $request, BudgetCycle $cycle): JsonResponse
+    {
+        $filters = $request->validate([
+            'unit_id' => ['nullable', 'integer', Rule::exists('organizational_units', 'id')->where('is_active', true)],
+            'version_id' => ['nullable', 'integer', Rule::exists('budget_versions', 'id')->where('budget_cycle_id', $cycle->id)],
+            'scenario_id' => ['nullable', 'integer', 'exists:budget_scenarios,id'],
+        ]);
+        if (!empty($filters['scenario_id'])) {
+            $scenarioQuery = DB::table('budget_scenarios as scenarios')
+                ->join('budget_versions as versions', 'versions.id', '=', 'scenarios.budget_version_id')
+                ->where('scenarios.id', $filters['scenario_id'])
+                ->where('versions.budget_cycle_id', $cycle->id);
+            if (!empty($filters['version_id'])) {
+                $scenarioQuery->where('versions.id', $filters['version_id']);
+            }
+            if (!$scenarioQuery->exists()) {
+                throw ValidationException::withMessages(['scenario_id' => 'سناریوی انتخاب‌شده با نسخه یا دوره مالی هم‌خوانی ندارد.']);
+            }
+        }
+        $canViewAll = $this->canViewAllUnits($request->user());
+        $selectedUnitId = $canViewAll
+            ? (!empty($filters['unit_id']) ? $this->unitId($request, $filters['unit_id']) : null)
+            : $this->unitId($request, $filters['unit_id'] ?? null);
+
+        $units = DB::table('organizational_units')->where('is_active', true)
+            ->when($selectedUnitId, fn ($query) => $query->where('id', $selectedUnitId))
+            ->orderBy('title')->get(['id', 'title'])->keyBy('id');
+        $unitIds = $units->keys()->map(fn ($id) => (int) $id)->all();
+        $periods = app(BudgetPlanningController::class)->buildCyclePeriods($cycle);
+
+        $activities = BudgetActivity::query()->with(['unit:id,title', 'project.program.objective'])
+            ->where('is_active', true)->whereIn('organizational_unit_id', $unitIds)->orderBy('code')->get();
+        $activityEntries = BudgetActivityPerformance::query()->where('budget_cycle_id', $cycle->id)
+            ->whereIn('organizational_unit_id', $unitIds)->get()
+            ->keyBy(fn ($entry) => $entry->organizational_unit_id . ':' . $entry->activity_id . ':' . $entry->period_number);
+        $approvedAmounts = DB::table('budget_proposals as proposals')
+            ->join('budget_proposal_items as items', 'items.budget_proposal_id', '=', 'proposals.id')
+            ->join('budget_proposal_item_periods as allocations', 'allocations.budget_proposal_item_id', '=', 'items.id')
+            ->where('proposals.budget_cycle_id', $cycle->id)->where('proposals.status', 'approved')
+            ->when($filters['version_id'] ?? null, fn ($query, $versionId) => $query->where('proposals.budget_version_id', $versionId))
+            ->when($filters['scenario_id'] ?? null, fn ($query, $scenarioId) => $query->where('proposals.budget_scenario_id', $scenarioId))
+            ->whereIn('proposals.organizational_unit_id', $unitIds)
+            ->select('proposals.organizational_unit_id', 'items.activity_id', 'allocations.period_number')
+            ->selectRaw('SUM(allocations.amount) as approved_amount')
+            ->groupBy('proposals.organizational_unit_id', 'items.activity_id', 'allocations.period_number')
+            ->get()->keyBy(fn ($row) => $row->organizational_unit_id . ':' . $row->activity_id . ':' . $row->period_number);
+
+        $kpis = BudgetKpi::query()->with(['objective:id,title', 'unit:id,title'])
+            ->where('is_active', true)->whereIn('organizational_unit_id', $unitIds)->orderBy('code')->get();
+        $kpiEntries = BudgetKpiPerformance::query()->where('budget_cycle_id', $cycle->id)
+            ->whereIn('organizational_unit_id', $unitIds)->get()
+            ->keyBy(fn ($entry) => $entry->organizational_unit_id . ':' . $entry->kpi_id . ':' . $entry->period_number);
+        $submissions = BudgetPerformanceSubmission::query()->with('events.actor:id,name')
+            ->where('budget_cycle_id', $cycle->id)->whereIn('organizational_unit_id', $unitIds)->get()
+            ->keyBy(fn ($submission) => $submission->organizational_unit_id . ':' . $submission->period_number);
+
+        $unitSummaries = $units->map(fn ($unit) => [
+            'unit_id' => (int) $unit->id,
+            'unit_title' => $unit->title,
+            'approved_budget' => 0,
+            'actual_expense' => 0,
+            'activity_count' => 0,
+            'activity_entries' => 0,
+            'kpi_count' => 0,
+            'kpi_entries' => 0,
+            'periods' => array_fill_keys(array_column($periods, 'period_number'), [
+                'approved_budget' => 0, 'actual_expense' => 0, 'activity_entries' => 0,
+                'kpi_entries' => 0, 'workflow_status' => 'draft',
+            ]),
+        ])->all();
+
+        $activityRows = $activities->map(function (BudgetActivity $activity) use ($periods, $activityEntries, $approvedAmounts, &$unitSummaries) {
+            $unitId = (int) $activity->organizational_unit_id;
+            $unitSummaries[$unitId]['activity_count']++;
+            $logged = false;
+            $activityPeriods = array_map(function ($period) use ($activity, $unitId, $activityEntries, $approvedAmounts, &$unitSummaries, &$logged) {
+                $periodNumber = (int) $period['period_number'];
+                $key = $unitId . ':' . $activity->id . ':' . $periodNumber;
+                $entry = $activityEntries->get($key);
+                $approved = (float) ($approvedAmounts->get($key)?->approved_amount ?? 0);
+                $actual = $entry ? (float) $entry->actual_amount : null;
+                if ($entry) {
+                    $logged = true;
+                    $unitSummaries[$unitId]['activity_entries']++;
+                    $unitSummaries[$unitId]['periods'][$periodNumber]['activity_entries']++;
+                }
+                $unitSummaries[$unitId]['approved_budget'] += $approved;
+                $unitSummaries[$unitId]['periods'][$periodNumber]['approved_budget'] += $approved;
+                if ($actual !== null) {
+                    $unitSummaries[$unitId]['actual_expense'] += $actual;
+                    $unitSummaries[$unitId]['periods'][$periodNumber]['actual_expense'] += $actual;
+                }
+                return $period + [
+                    'approved_amount' => $approved,
+                    'actual_amount' => $actual,
+                    'actual_quantity' => $entry?->actual_quantity,
+                    'note' => $entry?->note,
+                ];
+            }, $periods);
+            return [
+                'id' => $activity->id,
+                'code' => $activity->code,
+                'title' => $activity->title,
+                'unit_id' => $unitId,
+                'unit_title' => $activity->unit?->title,
+                'objective_title' => $activity->project?->program?->objective?->title,
+                'program_title' => $activity->project?->program?->title,
+                'project_title' => $activity->project?->title,
+                'planned_quantity' => $activity->planned_quantity,
+                'output_unit' => $activity->output_unit,
+                'has_entries' => $logged,
+                'periods' => $activityPeriods,
+            ];
+        })->values();
+
+        $kpiRows = $kpis->map(function (BudgetKpi $kpi) use ($periods, $kpiEntries, &$unitSummaries) {
+            $unitId = (int) $kpi->organizational_unit_id;
+            $unitSummaries[$unitId]['kpi_count']++;
+            $logged = false;
+            $kpiPeriods = array_map(function ($period) use ($kpi, $unitId, $kpiEntries, &$unitSummaries, &$logged) {
+                $periodNumber = (int) $period['period_number'];
+                $entry = $kpiEntries->get($unitId . ':' . $kpi->id . ':' . $periodNumber);
+                if ($entry) {
+                    $logged = true;
+                    $unitSummaries[$unitId]['kpi_entries']++;
+                    $unitSummaries[$unitId]['periods'][$periodNumber]['kpi_entries']++;
+                }
+                $actual = $entry ? (float) $entry->actual_value : null;
+                return $period + [
+                    'actual_value' => $actual,
+                    'note' => $entry?->note,
+                ];
+            }, $periods);
+            return [
+                'id' => $kpi->id,
+                'code' => $kpi->code,
+                'title' => $kpi->title,
+                'objective_title' => $kpi->objective?->title,
+                'unit_id' => $unitId,
+                'unit_title' => $kpi->unit?->title,
+                'unit_of_measure' => $kpi->unit_of_measure,
+                'baseline_value' => $kpi->baseline_value,
+                'target_value' => $kpi->target_value,
+                'has_entries' => $logged,
+                'periods' => $kpiPeriods,
+            ];
+        })->values();
+
+        foreach ($unitSummaries as $unitId => &$summary) {
+            foreach ($periods as $period) {
+                $number = (int) $period['period_number'];
+                $submission = $submissions->get($unitId . ':' . $number);
+                $summary['periods'][$number]['workflow_status'] = $submission?->status ?? 'draft';
+                $summary['periods'][$number]['decision_note'] = $submission?->decision_note;
+            }
+            $summary['approved_budget'] = round($summary['approved_budget'], 2);
+            $summary['actual_expense'] = round($summary['actual_expense'], 2);
+            foreach ($summary['periods'] as &$periodSummary) {
+                $periodSummary['approved_budget'] = round($periodSummary['approved_budget'], 2);
+                $periodSummary['actual_expense'] = round($periodSummary['actual_expense'], 2);
+            }
+            unset($periodSummary);
+        }
+        unset($summary);
+
+        return response()->json(['data' => [
+            'cycle' => ['id' => $cycle->id, 'name' => $cycle->name, 'fiscal_year' => $cycle->fiscal_year, 'currency' => $cycle->currency()->first(['id', 'code', 'name', 'symbol', 'decimal_places'])],
+            'unit_id' => $selectedUnitId,
+            'version_id' => $filters['version_id'] ?? null,
+            'scenario_id' => $filters['scenario_id'] ?? null,
+            'periods' => $periods,
+            'summary' => array_values($unitSummaries),
+            'activities' => $activityRows,
+            'kpis' => $kpiRows,
+        ]]);
+    }
+
+    public function exportSummaryExcel(Request $request, BudgetCycle $cycle)
+    {
+        [$data, $periods, $quarterNumber] = $this->quarterReportData($request, $cycle);
+        $data['periods'] = $periods;
+        foreach (['activities', 'kpis'] as $key) {
+            $data[$key] = array_map(function ($row) use ($periods) {
+                $allowed = array_column($periods, 'period_number');
+                $row['periods'] = array_values(array_filter($row['periods'], fn ($period) => in_array($period['period_number'], $allowed, true)));
+                return $row;
+            }, $data[$key]);
+        }
+        foreach ($data['summary'] as &$unit) {
+            $unit['periods'] = array_intersect_key($unit['periods'], array_flip(array_column($periods, 'period_number')));
+        }
+        unset($unit);
+
+        $versionName = !empty($request->query('version_id'))
+            ? DB::table('budget_versions')->where('id', $request->query('version_id'))->value('name')
+            : 'همه نسخه‌ها';
+        $scenarioName = !empty($request->query('scenario_id'))
+            ? DB::table('budget_scenarios')->where('id', $request->query('scenario_id'))->value('name')
+            : 'همه سناریوها';
+        $moneySettings = BudgetMoneySettings::current();
+        $currency = $cycle->currency()->first(['id', 'code', 'name', 'symbol', 'decimal_places']);
+
+        return Excel::download(
+            new BudgetPerformanceExport($data, [
+                'version' => $versionName, 'scenario' => $scenarioName,
+                'scale' => $moneySettings->display_scale,
+                'money_unit' => trim($moneySettings->scale_label . ' ' . ($currency?->symbol ?: $currency?->code)),
+            ]),
+            'budget-performance-cycle-' . $cycle->id . '-q' . $quarterNumber . '.xlsx'
+        );
+    }
+
+    private function quarterReportData(Request $request, BudgetCycle $cycle): array
+    {
+        $data = $this->summary($request, $cycle)->getData(true)['data'];
+        $validated = $request->validate(['quarter_number' => ['required', 'integer', 'min:1']]);
+        $quarterNumber = (int) $validated['quarter_number'];
+        $quarters = array_chunk($data['periods'], 3);
+        if (!isset($quarters[$quarterNumber - 1])) {
+            throw ValidationException::withMessages(['quarter_number' => 'بازه سه‌ماهه انتخاب‌شده در این دوره مالی وجود ندارد.']);
+        }
+
+        return [$data, $quarters[$quarterNumber - 1], $quarterNumber];
     }
 
     public function saveActivity(Request $request, BudgetCycle $cycle): JsonResponse
@@ -174,7 +405,7 @@ class BudgetPerformanceController extends Controller
         $this->unitId($request, $data['organizational_unit_id']);
         $this->assertValidPeriod($cycle, $data['period_number']);
         $activity = BudgetActivity::query()->findOrFail($data['activity_id']);
-        if ($activity->organizational_unit_id !== null && (int) $activity->organizational_unit_id !== (int) $data['organizational_unit_id']) {
+        if ((int) $activity->organizational_unit_id !== (int) $data['organizational_unit_id']) {
             throw ValidationException::withMessages(['activity_id' => 'فعالیت به واحد سازمانی انتخاب‌شده تعلق ندارد.']);
         }
 
@@ -199,11 +430,15 @@ class BudgetPerformanceController extends Controller
         ]);
         $this->unitId($request, $data['organizational_unit_id']);
         $this->assertValidPeriod($cycle, $data['period_number']);
+        $kpi = BudgetKpi::query()->findOrFail($data['kpi_id']);
+        if ((int) $kpi->organizational_unit_id !== (int) $data['organizational_unit_id']) {
+            throw ValidationException::withMessages(['kpi_id' => 'این شاخص به واحد سازمانی انتخاب‌شده تعلق ندارد.']);
+        }
 
-        $entry = DB::transaction(function () use ($request, $cycle, $data) {
+        $entry = DB::transaction(function () use ($request, $cycle, $data, $kpi) {
             $this->assertPeriodWritable($cycle, $data['organizational_unit_id'], $data['period_number']);
             return BudgetKpiPerformance::query()->updateOrCreate(
-                ['budget_cycle_id' => $cycle->id, 'organizational_unit_id' => $data['organizational_unit_id'], 'kpi_id' => $data['kpi_id'], 'period_number' => $data['period_number']],
+                ['budget_cycle_id' => $cycle->id, 'organizational_unit_id' => $data['organizational_unit_id'], 'kpi_id' => $kpi->id, 'period_number' => $data['period_number']],
                 ['actual_value' => $data['actual_value'], 'note' => $data['note'] ?? null, 'recorded_by' => $request->user()->id],
             );
         });
