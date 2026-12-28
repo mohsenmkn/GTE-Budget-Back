@@ -17,13 +17,14 @@ class BudgetCycle extends Model
     public const STATUS_OPEN = 'open';
     public const STATUS_CLOSED = 'closed';
 
-    protected $fillable = ['name', 'fiscal_year', 'currency_id', 'starts_on', 'ends_on', 'status', 'created_by'];
+    protected $fillable = ['name', 'fiscal_year', 'currency_id', 'currency_ids', 'starts_on', 'ends_on', 'status', 'created_by'];
 
     protected $appends = ['starts_on_jalali', 'ends_on_jalali'];
 
     protected $casts = [
         'starts_on' => 'date:Y-m-d',
         'ends_on' => 'date:Y-m-d',
+        'currency_ids' => 'array',
     ];
 
     public function creator(): BelongsTo

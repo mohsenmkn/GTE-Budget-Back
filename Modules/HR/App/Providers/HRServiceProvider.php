@@ -6,12 +6,14 @@ use Illuminate\Auth\Events\Login;
 use Illuminate\Support\ServiceProvider;
 use Modules\HR\App\Listeners\SyncUserAfterLogin;
 use Modules\HR\App\Services\GtarabarSyncService;
+use Modules\HR\App\Services\ExternalOrgChartSyncService;
 use Modules\HR\Console\Commands\EnrichTrainingDates;
 use Modules\HR\Console\Commands\HRSyncStatus;
 use Modules\HR\Console\Commands\ImportAllFromGtarabar;
 use Modules\HR\Console\Commands\ReclassifyUsersEmployeeType;
 use Modules\HR\Console\Commands\SyncAllTraining;
 use Modules\HR\Console\Commands\SyncGtarabarData;
+use Modules\HR\Console\Commands\SyncExternalOrgChart;
 
 class HRServiceProvider extends ServiceProvider
 {
@@ -40,6 +42,7 @@ class HRServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([
                 SyncGtarabarData::class,
+                SyncExternalOrgChart::class,
                 HRSyncStatus::class,
                 ImportAllFromGtarabar::class,  // ✅ جدید
                 SyncAllTraining::class,   // ✅ جدید

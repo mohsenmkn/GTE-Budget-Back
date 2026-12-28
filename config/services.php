@@ -38,5 +38,14 @@ return [
         'template_id_reminder' => env('MSGWAY_TEMPLATE_ID_REMINDER'),
         'template_id_overdue' => env('MSGWAY_TEMPLATE_ID_OVERDUE'),
     ],
+    'external_hr' => [
+        'org_chart_url' => env('GTT_ORG_CHART_URL', 'https://apiportal1.gttmco.ir/api/v1/external/hr/org-chart'),
+        'token' => env('GTT_ORG_CHART_TOKEN'),
+        'budget_manager_user_id' => env('BUDGET_MANAGER_USER_ID'),
+    ],
+    'arzdigital' => [
+        'assets_url' => env('ARZDIGITAL_ASSETS_URL', 'https://api.arzdigital.com/v1/prices'),
+        'api_key' => env('ARZDIGITAL_API_KEY'),
+    ],
 
 ];

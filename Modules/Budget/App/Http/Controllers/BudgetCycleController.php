@@ -9,6 +9,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
 use Modules\Budget\App\Models\BudgetCycle;
+use Modules\Budget\App\Models\BudgetCurrency;
 use Modules\Budget\App\Models\BudgetMoneySettings;
 use Morilog\Jalali\Jalalian;
 use Throwable;
@@ -21,7 +22,7 @@ class BudgetCycleController extends Controller
             'data' => BudgetCycle::query()->with('currency:id,code,name,symbol,decimal_places')
                 ->orderByDesc('fiscal_year')
                 ->orderByDesc('id')
-                ->get(),
+                ->get()->map(fn ($cycle) => $this->withCurrencies($cycle)),
         ]);
     }
 
@@ -35,6 +36,8 @@ class BudgetCycleController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'currency_id' => ['nullable', 'integer', Rule::exists('budget_currencies', 'id')->where('is_active', true)],
+            'currency_ids' => ['nullable', 'array', 'min:1'],
+            'currency_ids.*' => ['integer', Rule::exists('budget_currencies', 'id')->where('is_active', true)],
             'starts_on' => ['required', 'string', 'regex:/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/'],
             'ends_on' => ['required', 'string', 'regex:/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/'],
         ]);
@@ -45,9 +48,13 @@ class BudgetCycleController extends Controller
             throw ValidationException::withMessages(['ends_on' => 'تاریخ پایان باید پس از تاریخ شروع باشد.']);
         }
 
+        $currencyIds = array_values(array_unique(array_map('intval', $data['currency_ids'] ?? [])));
+        $primaryCurrencyId = $data['currency_id'] ?? ($currencyIds[0] ?? BudgetMoneySettings::current()->default_currency_id);
+        if (!in_array((int) $primaryCurrencyId, $currencyIds, true)) $currencyIds[] = (int) $primaryCurrencyId;
         $cycle = BudgetCycle::create([
             'name' => $data['name'],
-            'currency_id' => $data['currency_id'] ?? BudgetMoneySettings::current()->default_currency_id,
+            'currency_id' => $primaryCurrencyId,
+            'currency_ids' => $currencyIds,
             'fiscal_year' => $startYear . '-' . $endYear,
             'starts_on' => $startsOn,
             'ends_on' => $endsOn,
@@ -55,12 +62,12 @@ class BudgetCycleController extends Controller
             'created_by' => $request->user()->id,
         ]);
 
-        return response()->json(['data' => $cycle->load('currency:id,code,name,symbol,decimal_places')], 201);
+        return response()->json(['data' => $this->withCurrencies($cycle->load('currency:id,code,name,symbol,decimal_places'))], 201);
     }
 
     public function show(BudgetCycle $cycle): JsonResponse
     {
-        return response()->json(['data' => $cycle->load('currency:id,code,name,symbol,decimal_places')]);
+        return response()->json(['data' => $this->withCurrencies($cycle->load('currency:id,code,name,symbol,decimal_places'))]);
     }
 
     public function update(Request $request, BudgetCycle $cycle): JsonResponse
@@ -84,6 +91,8 @@ class BudgetCycleController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:150'],
             'currency_id' => ['sometimes', 'required', 'integer', Rule::exists('budget_currencies', 'id')->where('is_active', true)],
+            'currency_ids' => ['sometimes', 'array', 'min:1'],
+            'currency_ids.*' => ['integer', Rule::exists('budget_currencies', 'id')->where('is_active', true)],
             'starts_on' => ['sometimes', 'required', 'string', 'regex:/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/'],
             'ends_on' => ['sometimes', 'required', 'string', 'regex:/^\d{4}[\/-]\d{1,2}[\/-]\d{1,2}$/'],
             'status' => ['sometimes', Rule::in($allowedTransitions)],
@@ -96,6 +105,11 @@ class BudgetCycleController extends Controller
             if ($hasFinancialData) {
                 throw ValidationException::withMessages(['currency_id' => 'پس از ثبت پیشنهاد یا عملکرد، ارز دوره قابل تغییر نیست.']);
             }
+        }
+        if (isset($data['currency_ids'])) {
+            $data['currency_ids'] = array_values(array_unique(array_map('intval', $data['currency_ids'])));
+            $primary = (int) ($data['currency_id'] ?? $cycle->currency_id);
+            if (!in_array($primary, $data['currency_ids'], true)) $data['currency_ids'][] = $primary;
         }
 
         $startYear = (int) Jalalian::fromDateTime($cycle->starts_on)->getYear();
@@ -123,7 +137,7 @@ class BudgetCycleController extends Controller
 
         $cycle->update($data);
 
-        return response()->json(['data' => $cycle->fresh()->load('currency:id,code,name,symbol,decimal_places')]);
+        return response()->json(['data' => $this->withCurrencies($cycle->fresh()->load('currency:id,code,name,symbol,decimal_places'))]);
     }
 
     public function destroy(BudgetCycle $cycle): JsonResponse
@@ -161,5 +175,12 @@ class BudgetCycleController extends Controller
         } catch (Throwable) {
             throw ValidationException::withMessages([$field => 'تاریخ شمسی واردشده معتبر نیست.']);
         }
+    }
+
+    private function withCurrencies(BudgetCycle $cycle): BudgetCycle
+    {
+        $ids = $cycle->currency_ids ?: [$cycle->currency_id];
+        $cycle->setAttribute('currencies', BudgetCurrency::query()->whereIn('id', $ids)->where('is_active', true)->get(['id', 'code', 'name', 'symbol', 'decimal_places']));
+        return $cycle;
     }
 }

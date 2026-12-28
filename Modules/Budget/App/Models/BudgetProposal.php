@@ -12,7 +12,7 @@ class BudgetProposal extends Model
     protected $fillable = [
         'budget_cycle_id', 'budget_version_id', 'budget_scenario_id', 'organizational_unit_id',
         'title', 'description', 'requested_amount', 'status', 'created_by',
-        'submitted_at', 'reviewed_at', 'reviewed_by', 'decided_at', 'decided_by', 'decision_note',
+        'submitted_at', 'reviewed_at', 'reviewed_by', 'decided_at', 'decided_by', 'decision_note', 'workflow_stage', 'current_approver_id',
     ];
 
     protected $casts = [
@@ -50,5 +50,15 @@ class BudgetProposal extends Model
     public function events(): HasMany
     {
         return $this->hasMany(BudgetProposalEvent::class, 'budget_proposal_id')->orderBy('created_at')->orderBy('id');
+    }
+
+    public function expertAssignments(): HasMany
+    {
+        return $this->hasMany(BudgetProposalExpertAssignment::class, 'budget_proposal_id');
+    }
+
+    public function currentApprover(): BelongsTo
+    {
+        return $this->belongsTo(\Modules\Auth\App\Models\User::class, 'current_approver_id');
     }
 }

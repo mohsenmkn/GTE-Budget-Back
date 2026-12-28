@@ -4,12 +4,14 @@ namespace Modules\HR\App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Modules\Auth\App\Models\User;
 
 class EmployeePosition extends Model
 {
     protected $fillable = [
         'user_id',
+        'reports_to_user_id',
         'personnel_code',
         'gt_employee_id',
         'gt_statute_id',
@@ -19,6 +21,7 @@ class EmployeePosition extends Model
         'job_title',
         'organizational_unit_id',
         'gt_organizational_structure_ref',
+        'external_position_id',
         'gt_department_ref',          // ✅ اضافه شد
         'synced_at',
         'sync_failed',
@@ -37,6 +40,16 @@ class EmployeePosition extends Model
     public function unit(): BelongsTo
     {
         return $this->belongsTo(OrganizationalUnit::class, 'organizational_unit_id');
+    }
+
+    public function reportsTo(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reports_to_user_id');
+    }
+
+    public function directReports(): HasMany
+    {
+        return $this->hasMany(self::class, 'reports_to_user_id', 'user_id');
     }
 
     public function isStale(int $minutes = 15): bool

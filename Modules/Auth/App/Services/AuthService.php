@@ -11,11 +11,15 @@ use Illuminate\Validation\ValidationException;
 use Modules\Auth\App\Models\User;
 use Spatie\Permission\Models\Role;
 use Illuminate\Support\Str;
+use App\Services\BudgetAccessService;
 
 class AuthService
 {
+    public function __construct(private BudgetAccessService $budgetAccess)
+    {
+    }
     /**
-     * جستجوی کاربر ابتدا در دیتابیس لوکال، سپس در گستراب
+     * ط¬ط³طھط¬ظˆغŒ ع©ط§ط±ط¨ط± ط§ط¨طھط¯ط§ ط¯ط± ط¯غŒطھط§ط¨غŒط³ ظ„ظˆع©ط§ظ„طŒ ط³ظ¾ط³ ط¯ط± ع¯ط³طھط±ط§ط¨
      *
      */
 
@@ -25,15 +29,17 @@ class AuthService
 
         if (!$user || !Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages([
-                'mobile' => ['شماره موبایل یا کلمه عبور اشتباه است.'],
+                'mobile' => ['ط´ظ…ط§ط±ظ‡ ظ…ظˆط¨ط§غŒظ„ غŒط§ ع©ظ„ظ…ظ‡ ط¹ط¨ظˆط± ط§ط´طھط¨ط§ظ‡ ط§ط³طھ.'],
             ]);
         }
 
-        if (!$user->canLogin()) {
+        if (!$user->canLogin() || !$this->budgetAccess->canUseSupervisorAuth($user)) {
             throw ValidationException::withMessages([
-                'mobile' => ['این حساب اجازه ورود به سامانه را ندارد.'],
+                'mobile' => ['ط§غŒظ† ط­ط³ط§ط¨ ط§ط¬ط§ط²ظ‡ ظˆط±ظˆط¯ ط¨ظ‡ ط³ط§ظ…ط§ظ†ظ‡ ط±ط§ ظ†ط¯ط§ط±ط¯.'],
             ]);
         }
+
+        $this->budgetAccess->ensureProposalRole($user);
 
         $token = $user->createToken('erp_omrani_token')->plainTextToken;
 
@@ -44,7 +50,7 @@ class AuthService
     }
 
     /**
-     * تولید و ارسال OTP
+     * طھظˆظ„غŒط¯ ظˆ ط§ط±ط³ط§ظ„ OTP
      */
     public function sendOtp(string $mobile): array
     {
@@ -52,33 +58,39 @@ class AuthService
 
         if (!$user) {
             throw ValidationException::withMessages([
-                'mobile' => ['کاربری با این شماره همراه یافت نشد.']
+                'mobile' => ['ع©ط§ط±ط¨ط±غŒ ط¨ط§ ط§غŒظ† ط´ظ…ط§ط±ظ‡ ظ‡ظ…ط±ط§ظ‡ غŒط§ظپطھ ظ†ط´ط¯.']
             ]);
         }
 
-        // تولید کد 5 رقمی
+        if (!$user->canLogin() || !$this->budgetAccess->canUseSupervisorAuth($user)) {
+            throw ValidationException::withMessages([
+                'mobile' => ['فقط سرپرستان واحد مجاز به دریافت کد و ورود به سامانه بودجه هستند.']
+            ]);
+        }
+
+        // طھظˆظ„غŒط¯ ع©ط¯ 5 ط±ظ‚ظ…غŒ
         $otp = str_pad(random_int(0, 99999), 5, '0', STR_PAD_LEFT);
 
         $user->otp_code = $otp;
         $user->otp_expires_at = Carbon::now()->addMinutes(5);
         $user->save();
 
-        // ارسال پیامک از طریق سرویس Msgway
+        // ط§ط±ط³ط§ظ„ ظ¾غŒط§ظ…ع© ط§ط² ط·ط±غŒظ‚ ط³ط±ظˆغŒط³ Msgway
         $smsSent = $this->sendSmsViaMsgway($mobile, $otp);
 
         if (!$smsSent) {
             $user->forceFill(['otp_code' => null, 'otp_expires_at' => null])->save();
-            throw new \RuntimeException('ارسال کد تایید انجام نشد.');
+            throw new \RuntimeException('ط§ط±ط³ط§ظ„ ع©ط¯ طھط§غŒغŒط¯ ط§ظ†ط¬ط§ظ… ظ†ط´ط¯.');
         }
 
         return [
-            'message' => 'کد تایید ارسال شد.',
-            'expires_in' => 300 // 5 دقیقه به ثانیه
+            'message' => 'ع©ط¯ طھط§غŒغŒط¯ ط§ط±ط³ط§ظ„ ط´ط¯.',
+            'expires_in' => 300 // 5 ط¯ظ‚غŒظ‚ظ‡ ط¨ظ‡ ط«ط§ظ†غŒظ‡
         ];
     }
 
     /**
-     * بررسی صحت OTP
+     * ط¨ط±ط±ط³غŒ طµط­طھ OTP
      */
     public function verifyOtp(string $mobile, string $otp): User
     {
@@ -86,29 +98,44 @@ class AuthService
 
         if (!$user || $user->otp_code !== $otp || Carbon::now()->isAfter($user->otp_expires_at)) {
             throw ValidationException::withMessages([
-                'otp' => ['کد تایید نامعتبر یا منقضی شده است.']
+                'otp' => ['ع©ط¯ طھط§غŒغŒط¯ ظ†ط§ظ…ط¹طھط¨ط± غŒط§ ظ…ظ†ظ‚ط¶غŒ ط´ط¯ظ‡ ط§ط³طھ.']
             ]);
         }
+
+        if (!$user->canLogin() || !$this->budgetAccess->canUseSupervisorAuth($user)) {
+            throw ValidationException::withMessages([
+                'otp' => ['این کاربر سمت سرپرستی ندارد و اجازه ورود به سامانه بودجه را ندارد.']
+            ]);
+        }
+
+        $this->budgetAccess->ensureProposalRole($user);
 
         return $user;
     }
 
     /**
-     * تغییر رمز عبور
+     * طھط؛غŒغŒط± ط±ظ…ط² ط¹ط¨ظˆط±
      */
     public function resetPassword(User $user, string $password): void
     {
+        if (!$user->canLogin() || !$this->budgetAccess->canUseSupervisorAuth($user)) {
+            throw ValidationException::withMessages([
+                'mobile' => ['فقط سرپرستان واحد مجاز به تغییر رمز سامانه بودجه هستند.']
+            ]);
+        }
+
         $user->password = Hash::make($password);
         $user->otp_code = null;
         $user->otp_expires_at = null;
         $user->save();
+        $this->budgetAccess->ensureProposalRole($user);
     }
 
     /**
-     * متد خصوصی ارسال پیامک از طریق Msgway
+     * ظ…طھط¯ ط®طµظˆطµغŒ ط§ط±ط³ط§ظ„ ظ¾غŒط§ظ…ع© ط§ط² ط·ط±غŒظ‚ Msgway
      */
     /**
-     * متد خصوصی ارسال پیامک از طریق Msgway
+     * ظ…طھط¯ ط®طµظˆطµغŒ ط§ط±ط³ط§ظ„ ظ¾غŒط§ظ…ع© ط§ط² ط·ط±غŒظ‚ Msgway
      */
     private function sendSmsViaMsgway(string $mobile, string $code): bool
     {
@@ -146,7 +173,7 @@ class AuthService
     public function findOrCreateUser(string $mobile): array
     {
         try {
-            // جستجو در دیتابیس لوکال
+            // ط¬ط³طھط¬ظˆ ط¯ط± ط¯غŒطھط§ط¨غŒط³ ظ„ظˆع©ط§ظ„
             $user = User::where('mobile', $mobile)->first();
 
             if ($user) {
@@ -154,11 +181,11 @@ class AuthService
                     'found' => true,
                     'source' => 'local',
                     'user' => $user,
-                    'message' => 'کاربر در سیستم یافت شد.'
+                    'message' => 'ع©ط§ط±ط¨ط± ط¯ط± ط³غŒط³طھظ… غŒط§ظپطھ ط´ط¯.'
                 ];
             }
 
-            // جستجو در گستراب
+            // ط¬ط³طھط¬ظˆ ط¯ط± ع¯ط³طھط±ط§ط¨
             $gtarabarEmployee = $this->searchInGtarabar($mobile);
 
             if (!$gtarabarEmployee) {
@@ -166,11 +193,11 @@ class AuthService
                     'found' => false,
                     'source' => null,
                     'user' => null,
-                    'message' => 'کاربری با این شماره موبایل در سیستم یافت نشد.'
+                    'message' => 'ع©ط§ط±ط¨ط±غŒ ط¨ط§ ط§غŒظ† ط´ظ…ط§ط±ظ‡ ظ…ظˆط¨ط§غŒظ„ ط¯ط± ط³غŒط³طھظ… غŒط§ظپطھ ظ†ط´ط¯.'
                 ];
             }
 
-            // بررسی کاربر با این personnel_code
+            // ط¨ط±ط±ط³غŒ ع©ط§ط±ط¨ط± ط¨ط§ ط§غŒظ† personnel_code
             $existingUser = User::where('personnel_code', $gtarabarEmployee->PersonnelCode)->first();
             $email = trim((string) ($gtarabarEmployee->Email ?? ''));
             $email = $email === '' ? null : $email;
@@ -182,28 +209,28 @@ class AuthService
                     'national_code' => $gtarabarEmployee->NationalID ?? $existingUser->national_code,
                 ]);
 
-                // اطمینان از داشتن Role کارمند
+                // ط§ط·ظ…غŒظ†ط§ظ† ط§ط² ط¯ط§ط´طھظ† Role ع©ط§ط±ظ…ظ†ط¯
                 $this->ensureEmployeeRole($existingUser);
 
                 return [
                     'found' => true,
                     'source' => 'gtarabar_updated',
                     'user' => $existingUser,
-                    'message' => 'اطلاعات کاربر به‌روزرسانی شد.'
+                    'message' => 'ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط¨ط± ط¨ظ‡â€Œط±ظˆط²ط±ط³ط§ظ†غŒ ط´ط¯.'
                 ];
             }
 
-            // ایجاد کاربر جدید در دیتابیس لوکال
+            // ط§غŒط¬ط§ط¯ ع©ط§ط±ط¨ط± ط¬ط¯غŒط¯ ط¯ط± ط¯غŒطھط§ط¨غŒط³ ظ„ظˆع©ط§ظ„
             $newUser = $this->createUserFromGtarabar($gtarabarEmployee);
 
-            // ✅ اختصاص خودکار Role کارمند
+            // âœ… ط§ط®طھطµط§طµ ط®ظˆط¯ع©ط§ط± Role ع©ط§ط±ظ…ظ†ط¯
             $this->assignDefaultRole($newUser);
 
             return [
                 'found' => true,
                 'source' => 'gtarabar',
                 'user' => $newUser,
-                'message' => 'کاربر از سیستم گستراب وارد شد.'
+                'message' => 'ع©ط§ط±ط¨ط± ط§ط² ط³غŒط³طھظ… ع¯ط³طھط±ط§ط¨ ظˆط§ط±ط¯ ط´ط¯.'
             ];
 
         } catch (\Exception $e) {
@@ -212,36 +239,36 @@ class AuthService
                 'found' => false,
                 'source' => null,
                 'user' => null,
-                'message' => 'خطایی در پردازش درخواست رخ داد.'
+                'message' => 'ط®ط·ط§غŒغŒ ط¯ط± ظ¾ط±ط¯ط§ط²ط´ ط¯ط±ط®ظˆط§ط³طھ ط±ط® ط¯ط§ط¯.'
             ];
         }
     }
 
     /**
-     * اختصاص Role پیش‌فرض "employee" به کاربر جدید
+     * ط§ط®طھطµط§طµ Role ظ¾غŒط´â€Œظپط±ط¶ "employee" ط¨ظ‡ ع©ط§ط±ط¨ط± ط¬ط¯غŒط¯
      */
     private function assignDefaultRole(User $user): void
     {
-        $employeeRole = Role::where('name', 'پرسنل')->first();
+        $employeeRole = Role::where('name', 'ظ¾ط±ط³ظ†ظ„')->first();
 
-        if ($employeeRole && !$user->hasRole('پرسنل')) {
+        if ($employeeRole && !$user->hasRole('ظ¾ط±ط³ظ†ظ„')) {
             $user->assignRole($employeeRole);
             Log::info("Role 'employee' assigned to user: {$user->mobile}");
         }
     }
 
     /**
-     * اطمینان از اینکه کاربر Role کارمند را دارد
+     * ط§ط·ظ…غŒظ†ط§ظ† ط§ط² ط§غŒظ†ع©ظ‡ ع©ط§ط±ط¨ط± Role ع©ط§ط±ظ…ظ†ط¯ ط±ط§ ط¯ط§ط±ط¯
      */
     private function ensureEmployeeRole(User $user): void
     {
-        if (!$user->hasRole('پرسنل')) {
+        if (!$user->hasRole('ظ¾ط±ط³ظ†ظ„')) {
             $this->assignDefaultRole($user);
         }
     }
 
     /**
-     * جستجو در دیتابیس گستراب بر اساس شماره موبایل
+     * ط¬ط³طھط¬ظˆ ط¯ط± ط¯غŒطھط§ط¨غŒط³ ع¯ط³طھط±ط§ط¨ ط¨ط± ط§ط³ط§ط³ ط´ظ…ط§ط±ظ‡ ظ…ظˆط¨ط§غŒظ„
      */
     private function searchInGtarabar(string $mobile): ?object
     {
@@ -267,7 +294,7 @@ class AuthService
     }
 
     /**
-     * ایجاد کاربر در دیتابیس لوکال از اطلاعات گستراب
+     * ط§غŒط¬ط§ط¯ ع©ط§ط±ط¨ط± ط¯ط± ط¯غŒطھط§ط¨غŒط³ ظ„ظˆع©ط§ظ„ ط§ط² ط§ط·ظ„ط§ط¹ط§طھ ع¯ط³طھط±ط§ط¨
      */
     private function createUserFromGtarabar(object $employee): User
     {
@@ -287,13 +314,13 @@ class AuthService
     }
 
     /**
-     * لاگین کاربر
+     * ظ„ط§ع¯غŒظ† ع©ط§ط±ط¨ط±
 
     public function login(User $user, string $password): array
     {
         if (!Hash::check($password, $user->password)) {
             throw ValidationException::withMessages([
-                'password' => ['کلمه عبور اشتباه است.']
+                'password' => ['ع©ظ„ظ…ظ‡ ط¹ط¨ظˆط± ط§ط´طھط¨ط§ظ‡ ط§ط³طھ.']
             ]);
         }
 

@@ -16,6 +16,8 @@ Route::middleware(['auth:sanctum', 'user.can_login', 'permission:budget.access.e
             ->middleware('permission:budget.planning.read');
         Route::get('/money-settings', [BudgetMoneySettingsController::class, 'show'])
             ->middleware('permission:budget.planning.read');
+        Route::get('/currency-assets', [BudgetMoneySettingsController::class, 'assets'])
+            ->middleware('permission:budget.planning.read');
         Route::put('/money-settings', [BudgetMoneySettingsController::class, 'update'])
             ->middleware('permission:budget.cycles.update');
         Route::post('/currencies', [BudgetMoneySettingsController::class, 'storeCurrency'])
@@ -62,6 +64,14 @@ Route::middleware(['auth:sanctum', 'user.can_login', 'permission:budget.access.e
         Route::post('/cycles/{cycle}/proposals/{proposal}/review', [BudgetPlanningController::class, 'startProposalReview'])
             ->middleware('permission:budget.proposals.review');
         Route::post('/cycles/{cycle}/proposals/{proposal}/decision', [BudgetPlanningController::class, 'decideProposal'])
+            ->middleware('permission:budget.proposals.decide');
+        Route::get('/proposal-experts', [BudgetPlanningController::class, 'expertReviewers'])
+            ->middleware('permission:budget.proposals.decide');
+        Route::post('/cycles/{cycle}/proposals/{proposal}/experts', [BudgetPlanningController::class, 'assignProposalExperts'])
+            ->middleware('permission:budget.proposals.decide');
+        Route::get('/proposal-experts', [BudgetPlanningController::class, 'expertReviewers'])
+            ->middleware('permission:budget.proposals.decide');
+        Route::post('/cycles/{cycle}/proposals/{proposal}/experts', [BudgetPlanningController::class, 'assignProposalExperts'])
             ->middleware('permission:budget.proposals.decide');
         Route::get('/organizational-units', [BudgetPlanningController::class, 'units'])
             ->middleware('permission:budget.planning.read');

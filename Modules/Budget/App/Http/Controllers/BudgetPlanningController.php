@@ -15,6 +15,7 @@ use Modules\Budget\App\Models\BudgetProposal;
 use Modules\Budget\App\Models\BudgetScenario;
 use Modules\Budget\App\Models\BudgetVersion;
 use Modules\HR\App\Models\OrganizationalUnit;
+use Modules\HR\App\Models\EmployeePosition;
 use Morilog\Jalali\Jalalian;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -81,8 +82,8 @@ class BudgetPlanningController extends Controller
         $currency = $cycle->currency()->first(['id', 'code', 'name', 'symbol']);
         $moneyUnit = trim($moneySettings->scale_label . ' ' . ($currency?->symbol ?: $currency?->code));
         $headers = array_merge(
-            ['واحد سازمانی', 'عنوان پیشنهاد', 'وضعیت', 'نسخه', 'سناریو', 'مبلغ کل'],
-            array_map(fn ($period) => 'ماه ' . $period['period_number'] . ' (' . $period['starts_on_jalali'] . ')', $report['periods'])
+            ['ظˆط§ط­ط¯ ط³ط§ط²ظ…ط§ظ†غŒ', 'ط¹ظ†ظˆط§ظ† ظ¾غŒط´ظ†ظ‡ط§ط¯', 'ظˆط¶ط¹غŒطھ', 'ظ†ط³ط®ظ‡', 'ط³ظ†ط§ط±غŒظˆ', 'ظ…ط¨ظ„ط؛ ع©ظ„'],
+            array_map(fn ($period) => 'ظ…ط§ظ‡ ' . $period['period_number'] . ' (' . $period['starts_on_jalali'] . ')', $report['periods'])
         );
 
         $headers[5] .= ' (' . $moneyUnit . ')';
@@ -108,7 +109,7 @@ class BudgetPlanningController extends Controller
                 }
                 fputcsv($output, $row);
             }
-            $totalRow = ['جمع کل', '', '', '', '', $report['summary']['requested_amount'] / $scale];
+            $totalRow = ['ط¬ظ…ط¹ ع©ظ„', '', '', '', '', $report['summary']['requested_amount'] / $scale];
             foreach ($report['periods'] as $period) {
                 $totalRow[] = ($report['summary']['monthly_amounts'][$period['period_number']] ?? 0) / $scale;
             }
@@ -135,7 +136,7 @@ class BudgetPlanningController extends Controller
             ->whereKey($filters['scenario_id'])
             ->whereHas('version', fn ($q) => $q->where('budget_cycle_id', $cycle->id))
             ->exists()) {
-            throw ValidationException::withMessages(['scenario_id' => 'سناریوی انتخاب‌شده متعلق به این دوره مالی نیست.']);
+            throw ValidationException::withMessages(['scenario_id' => 'ط³ظ†ط§ط±غŒظˆغŒ ط§ظ†طھط®ط§ط¨â€Œط´ط¯ظ‡ ظ…طھط¹ظ„ظ‚ ط¨ظ‡ ط§غŒظ† ط¯ظˆط±ظ‡ ظ…ط§ظ„غŒ ظ†غŒط³طھ.']);
         }
 
         $requestedUnitId = $filters['unit_id'] ?? null;
@@ -203,12 +204,12 @@ class BudgetPlanningController extends Controller
 
             $rows[] = [
                 'id' => $proposal->id,
-                'unit_title' => $proposal->unit?->title ?? '—',
+                'unit_title' => $proposal->unit?->title ?? 'â€”',
                 'title' => $proposal->title,
                 'status' => $proposal->status,
                 'status_label' => $this->proposalStatusLabel($proposal->status),
-                'version_name' => $proposal->version?->name ?? '—',
-                'scenario_name' => $proposal->scenario?->name ?? '—',
+                'version_name' => $proposal->version?->name ?? 'â€”',
+                'scenario_name' => $proposal->scenario?->name ?? 'â€”',
                 'requested_amount' => $proposal->requested_amount,
                 'monthly_amounts' => array_map(fn ($cents) => round($cents / 100, 2), $proposalMonths),
             ];
@@ -237,11 +238,11 @@ class BudgetPlanningController extends Controller
     private function proposalStatusLabel(string $status): string
     {
         return [
-            'draft' => 'پیش‌نویس',
-            'submitted' => 'ارسال‌شده',
-            'under_review' => 'در حال بررسی',
-            'approved' => 'تأییدشده',
-            'rejected' => 'ردشده',
+            'draft' => 'ظ¾غŒط´â€Œظ†ظˆغŒط³',
+            'submitted' => 'ط§ط±ط³ط§ظ„â€Œط´ط¯ظ‡',
+            'under_review' => 'ط¯ط± ط­ط§ظ„ ط¨ط±ط±ط³غŒ',
+            'approved' => 'طھط£غŒغŒط¯ط´ط¯ظ‡',
+            'rejected' => 'ط±ط¯ط´ط¯ظ‡',
         ][$status] ?? $status;
     }
 
@@ -257,7 +258,7 @@ class BudgetPlanningController extends Controller
 
     public function storeVersion(Request $request, BudgetCycle $cycle): JsonResponse
     {
-        abort_if($cycle->status === BudgetCycle::STATUS_CLOSED, 422, 'برای دوره بسته‌شده نمی‌توان نسخه جدید ساخت.');
+        abort_if($cycle->status === BudgetCycle::STATUS_CLOSED, 422, 'ط¨ط±ط§غŒ ط¯ظˆط±ظ‡ ط¨ط³طھظ‡â€Œط´ط¯ظ‡ ظ†ظ…غŒâ€Œطھظˆط§ظ† ظ†ط³ط®ظ‡ ط¬ط¯غŒط¯ ط³ط§ط®طھ.');
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'code' => ['required', 'string', 'max:50', Rule::unique('budget_versions', 'code')->where('budget_cycle_id', $cycle->id)],
@@ -271,7 +272,7 @@ class BudgetPlanningController extends Controller
     public function storeScenario(Request $request, BudgetCycle $cycle, BudgetVersion $version): JsonResponse
     {
         abort_unless($version->budget_cycle_id === $cycle->id, 404);
-        abort_if($cycle->status === BudgetCycle::STATUS_CLOSED, 422, 'برای دوره بسته‌شده نمی‌توان سناریو ساخت.');
+        abort_if($cycle->status === BudgetCycle::STATUS_CLOSED, 422, 'ط¨ط±ط§غŒ ط¯ظˆط±ظ‡ ط¨ط³طھظ‡â€Œط´ط¯ظ‡ ظ†ظ…غŒâ€Œطھظˆط§ظ† ط³ظ†ط§ط±غŒظˆ ط³ط§ط®طھ.');
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150', Rule::unique('budget_scenarios', 'name')->where('budget_version_id', $version->id)],
             'assumptions' => ['nullable', 'string', 'max:5000'],
@@ -285,11 +286,16 @@ class BudgetPlanningController extends Controller
         $query = $cycle->proposals();
         if (!$this->canViewAllUnits($request->user())) {
             $unitId = $request->user()->employeePosition?->organizational_unit_id;
-            $query->where('organizational_unit_id', $unitId ?: 0);
+            $userId = $request->user()->id;
+            $query->where(function ($q) use ($unitId, $userId) {
+                $q->where('organizational_unit_id', $unitId ?: 0)
+                    ->orWhere('current_approver_id', $userId)
+                    ->orWhereHas('expertAssignments', fn ($experts) => $experts->where('user_id', $userId));
+            });
         }
 
         $proposals = $query
-            ->with(['version:id,name,code', 'scenario:id,name', 'unit:id,title,code', 'items.periods', 'items.activity.project.program.objective', 'events.actor:id,name'])
+            ->with(['version:id,name,code', 'scenario:id,name', 'unit:id,title,code', 'currentApprover:id,name', 'items.currency:id,code,name,symbol,decimal_places', 'items.periods', 'items.activity.project.program.objective', 'events.actor:id,name', 'expertAssignments.user:id,name', 'expertAssignments.assigner:id,name'])
             ->orderByDesc('id')->get();
 
         return response()->json([
@@ -300,7 +306,7 @@ class BudgetPlanningController extends Controller
 
     public function storeProposal(Request $request, BudgetCycle $cycle): JsonResponse
     {
-        abort_if($cycle->status !== BudgetCycle::STATUS_OPEN, 422, 'ثبت پیشنهاد فقط در دوره باز امکان‌پذیر است.');
+        abort_if($cycle->status !== BudgetCycle::STATUS_OPEN, 422, 'ط«ط¨طھ ظ¾غŒط´ظ†ظ‡ط§ط¯ ظپظ‚ط· ط¯ط± ط¯ظˆط±ظ‡ ط¨ط§ط² ط§ظ…ع©ط§ظ†â€Œظ¾ط°غŒط± ط§ط³طھ.');
         $data = $this->validateProposal($request, $cycle);
         $this->authorizeProposalUnit($request, $data['organizational_unit_id']);
         $this->ensureScenarioMatchesVersion($data['budget_scenario_id'], $data['budget_version_id']);
@@ -317,14 +323,14 @@ class BudgetPlanningController extends Controller
             return $proposal;
         });
 
-        return response()->json(['data' => $proposal->load(['version:id,name,code', 'scenario:id,name', 'unit:id,title,code', 'items.periods', 'items.activity.project.program.objective'])], 201);
+        return response()->json(['data' => $proposal->load(['version:id,name,code', 'scenario:id,name', 'unit:id,title,code', 'items.currency:id,code,name,symbol,decimal_places', 'items.periods', 'items.activity.project.program.objective'])], 201);
     }
 
     public function updateProposal(Request $request, BudgetCycle $cycle, BudgetProposal $proposal): JsonResponse
     {
         $this->ensureProposalBelongsToCycle($cycle, $proposal);
         $this->authorizeProposalUnit($request, $proposal->organizational_unit_id);
-        abort_if($cycle->status !== BudgetCycle::STATUS_OPEN || $proposal->status !== 'draft', 422, 'فقط پیشنهاد پیش‌نویس در دوره باز قابل ویرایش است.');
+        abort_if($cycle->status !== BudgetCycle::STATUS_OPEN || $proposal->status !== 'draft', 422, 'ظپظ‚ط· ظ¾غŒط´ظ†ظ‡ط§ط¯ ظ¾غŒط´â€Œظ†ظˆغŒط³ ط¯ط± ط¯ظˆط±ظ‡ ط¨ط§ط² ظ‚ط§ط¨ظ„ ظˆغŒط±ط§غŒط´ ط§ط³طھ.');
 
         $data = $this->validateProposal($request, $cycle);
         $this->authorizeProposalUnit($request, $data['organizational_unit_id']);
@@ -344,36 +350,32 @@ class BudgetPlanningController extends Controller
     {
         $this->ensureProposalBelongsToCycle($cycle, $proposal);
         $this->authorizeProposalUnit($request, $proposal->organizational_unit_id);
-        abort_if($cycle->status !== BudgetCycle::STATUS_OPEN, 422, 'ارسال پیشنهاد فقط در دوره باز امکان‌پذیر است.');
-
+        abort_if($cycle->status !== BudgetCycle::STATUS_OPEN, 422, 'چرخه بودجه باز نیست.');
         DB::transaction(function () use ($request, $proposal) {
             $locked = BudgetProposal::query()->lockForUpdate()->findOrFail($proposal->id);
-            abort_if($locked->status !== 'draft', 422, 'فقط پیشنهاد پیش‌نویس قابل ارسال است.');
+            abort_if($locked->status !== 'draft', 422, 'فقط پیش‌نویس قابل ارسال است.');
             $this->assertItemAllocationsMatchTotals($locked);
+            $approver = $this->nextHierarchyApprover((int) $request->user()->id);
+            abort_unless($approver, 422, 'مسئول بالادستی فعال در چارت سازمانی پیدا نشد.');
             $this->recordWorkflowTransition($locked, $request->user()->id, 'submitted', 'submitted', null, [
-                'submitted_at' => now(),
+                'submitted_at' => now(), 'workflow_stage' => 'unit_approval', 'current_approver_id' => $approver->id,
             ]);
         });
-
-        return response()->json(['data' => $proposal->fresh()->load('events.actor:id,name')]);
+        return response()->json(['data' => $proposal->fresh()->load(['currentApprover:id,name', 'events.actor:id,name'])]);
     }
 
     public function startProposalReview(Request $request, BudgetCycle $cycle, BudgetProposal $proposal): JsonResponse
     {
         $this->ensureProposalBelongsToCycle($cycle, $proposal);
         $data = $request->validate(['note' => ['nullable', 'string', 'max:5000']]);
-
         DB::transaction(function () use ($request, $proposal, $data) {
             $locked = BudgetProposal::query()->lockForUpdate()->findOrFail($proposal->id);
-            abort_if($locked->status !== 'submitted', 422, 'فقط پیشنهاد ارسال‌شده وارد مرحله بررسی می‌شود.');
-            abort_if((int) $locked->created_by === (int) $request->user()->id, 403, 'ثبت‌کننده پیشنهاد نمی‌تواند بررسی‌کننده همان پیشنهاد باشد.');
+            abort_if($locked->status !== 'submitted' || (int) $locked->current_approver_id !== (int) $request->user()->id, 403, 'این پیشنهاد در کارتابل شما نیست.');
             $this->recordWorkflowTransition($locked, $request->user()->id, 'review_started', 'under_review', $data['note'] ?? null, [
-                'reviewed_at' => now(),
-                'reviewed_by' => $request->user()->id,
+                'reviewed_at' => now(), 'reviewed_by' => $request->user()->id,
             ]);
         });
-
-        return response()->json(['data' => $proposal->fresh()->load('events.actor:id,name')]);
+        return response()->json(['data' => $proposal->fresh()->load(['currentApprover:id,name', 'events.actor:id,name'])]);
     }
 
     public function decideProposal(Request $request, BudgetCycle $cycle, BudgetProposal $proposal): JsonResponse
@@ -383,24 +385,85 @@ class BudgetPlanningController extends Controller
             'decision' => ['required', Rule::in(['approved', 'rejected', 'returned'])],
             'note' => ['nullable', 'required_if:decision,rejected,returned', 'string', 'max:5000'],
         ]);
-
         DB::transaction(function () use ($request, $proposal, $data) {
             $locked = BudgetProposal::query()->lockForUpdate()->findOrFail($proposal->id);
-            abort_if($locked->status !== 'under_review', 422, 'برای تصمیم‌گیری، پیشنهاد باید در حال بررسی باشد.');
-            abort_if((int) $locked->reviewed_by === (int) $request->user()->id, 403, 'بررسی‌کننده نمی‌تواند تصمیم نهایی همان پیشنهاد را ثبت کند.');
-            abort_if((int) $locked->created_by === (int) $request->user()->id, 403, 'ثبت‌کننده پیشنهاد نمی‌تواند تصمیم نهایی همان پیشنهاد را ثبت کند.');
-
+            abort_if($locked->status !== 'under_review' || (int) $locked->current_approver_id !== (int) $request->user()->id, 403, 'این پیشنهاد در حال بررسی شما نیست.');
+            $attributes = ['decided_at' => now(), 'decided_by' => $request->user()->id, 'decision_note' => $data['note'] ?? null];
             $status = $data['decision'] === 'returned' ? 'draft' : $data['decision'];
-            $this->recordWorkflowTransition($locked, $request->user()->id, $data['decision'], $status, $data['note'] ?? null, [
-                'decided_at' => now(),
-                'decided_by' => $request->user()->id,
-                'decision_note' => $data['note'] ?? null,
-            ]);
+            if ($data['decision'] === 'approved' && $locked->workflow_stage === 'unit_approval') {
+                $next = $this->nextHierarchyApprover((int) $request->user()->id);
+                if ($next) {
+                    $attributes['current_approver_id'] = $next->id;
+                    $status = 'submitted';
+                } else {
+                    $manager = $this->budgetOfficeManager((int) $request->user()->id);
+                    abort_unless($manager, 422, 'مدیر برنامه و بودجه فعال پیدا نشد.');
+                    $attributes['workflow_stage'] = 'budget_office';
+                    $attributes['current_approver_id'] = $manager->id;
+                    $status = 'submitted';
+                }
+            } elseif ($data['decision'] === 'approved' && $locked->workflow_stage === 'budget_office') {
+                $attributes['workflow_stage'] = 'expert_assignment';
+                $attributes['current_approver_id'] = $request->user()->id;
+                $status = 'submitted';
+            } elseif ($data['decision'] === 'approved') {
+                abort(422, 'این پیشنهاد در مرحله قابل تصویب نیست.');
+            } else {
+                $attributes['current_approver_id'] = null;
+                if ($data['decision'] === 'returned') $attributes['workflow_stage'] = null;
+            }
+            $this->recordWorkflowTransition($locked, $request->user()->id, $data['decision'], $status, $data['note'] ?? null, $attributes);
         });
-
-        return response()->json(['data' => $proposal->fresh()->load('events.actor:id,name')]);
+        return response()->json(['data' => $proposal->fresh()->load(['currentApprover:id,name', 'events.actor:id,name', 'expertAssignments.user:id,name'])]);
     }
 
+    public function expertReviewers(Request $request): JsonResponse
+    {
+        $users = \Modules\Auth\App\Models\User::query()->active()->with('employeePosition.unit:id,title')->orderBy('name')->get()
+            ->filter(fn ($user) => $user->can('budget.proposals.review'))
+            ->map(fn ($user) => ['id' => $user->id, 'name' => $user->name, 'personnel_code' => $user->personnel_code, 'post_title' => $user->employeePosition?->post_title, 'unit_title' => $user->employeePosition?->unit?->title])->values();
+        return response()->json(['data' => $users]);
+    }
+
+    public function assignProposalExperts(Request $request, BudgetCycle $cycle, BudgetProposal $proposal): JsonResponse
+    {
+        $this->ensureProposalBelongsToCycle($cycle, $proposal);
+        $data = $request->validate(['expert_user_ids' => ['required', 'array', 'min:1', 'max:20'], 'expert_user_ids.*' => ['required', 'integer', 'distinct', 'exists:users,id'], 'note' => ['nullable', 'string', 'max:5000']]);
+        DB::transaction(function () use ($request, $proposal, $data) {
+            $locked = BudgetProposal::query()->lockForUpdate()->findOrFail($proposal->id);
+            abort_if($locked->status !== 'submitted' || $locked->workflow_stage !== 'expert_assignment' || (int) $locked->current_approver_id !== (int) $request->user()->id, 403, 'این پیشنهاد در انتظار ارجاع شما نیست.');
+            $experts = \Modules\Auth\App\Models\User::query()->active()->whereIn('id', $data['expert_user_ids'])->get();
+            abort_unless($experts->count() === count($data['expert_user_ids']), 422, 'یکی از کارشناسان غیرفعال است.');
+            foreach ($experts as $expert) {
+                abort_unless($expert->can('budget.proposals.review'), 422, 'کارشناس انتخاب‌شده مجوز بررسی ندارد.');
+                $locked->expertAssignments()->create(['user_id' => $expert->id, 'assigned_by' => $request->user()->id, 'status' => 'assigned', 'note' => $data['note'] ?? null]);
+            }
+            $this->recordWorkflowTransition($locked, $request->user()->id, 'experts_assigned', 'submitted', $data['note'] ?? null, ['workflow_stage' => 'expert_review', 'current_approver_id' => null]);
+        });
+        return response()->json(['data' => $proposal->fresh()->load(['events.actor:id,name', 'expertAssignments.user:id,name', 'expertAssignments.assigner:id,name'])]);
+    }
+
+    private function nextHierarchyApprover(int $userId): ?\Modules\Auth\App\Models\User
+    {
+        $position = EmployeePosition::query()->where('user_id', $userId)->first();
+        if (!$position?->reports_to_user_id) return null;
+        return \Modules\Auth\App\Models\User::query()->active()->find($position->reports_to_user_id);
+    }
+
+    private function budgetOfficeManager(int $excludeUserId): ?\Modules\Auth\App\Models\User
+    {
+        $configuredId = config('services.external_hr.budget_manager_user_id');
+        if ($configuredId) return \Modules\Auth\App\Models\User::query()->active()->whereKey($configuredId)->where('id', '!=', $excludeUserId)->first();
+        return EmployeePosition::query()->with('user')->where('user_id', '!=', $excludeUserId)->get()->first(function ($position) {
+            $title = $this->normalizeWorkflowTitle(($position->post_title ?: '') . ' ' . ($position->job_title ?: ''));
+            return $position->user?->is_active && str_contains($title, $this->normalizeWorkflowTitle('مدیر')) && str_contains($title, $this->normalizeWorkflowTitle('بودجه'));
+        })?->user;
+    }
+
+    private function normalizeWorkflowTitle(string $title): string
+    {
+        return str_replace(['ي', 'ك', '‌', ' '], ['ی', 'ک', '', ''], mb_strtolower($title, 'UTF-8'));
+    }
     private function recordWorkflowTransition(BudgetProposal $proposal, int $actorId, string $action, string $toStatus, ?string $note, array $attributes = []): void
     {
         $fromStatus = $proposal->status;
@@ -430,6 +493,7 @@ class BudgetPlanningController extends Controller
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.title' => ['required', 'string', 'max:180'],
             'items.*.activity_id' => ['required', 'integer', Rule::exists('budget_activities', 'id')->where('is_active', true)],
+            'items.*.currency_id' => ['nullable', 'integer', Rule::exists('budget_currencies', 'id')->where('is_active', true)],
             'items.*.description' => ['nullable', 'string', 'max:5000'],
             'items.*.unit' => ['nullable', 'string', 'max:50'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:999999999999999.999'],
@@ -443,9 +507,12 @@ class BudgetPlanningController extends Controller
             ->whereIn('id', collect($data['items'])->pluck('activity_id')->unique())
             ->pluck('organizational_unit_id', 'id');
         foreach ($data['items'] as $index => $item) {
+            if (!empty($item['currency_id']) && !in_array((int) $item['currency_id'], array_map('intval', $cycle->currency_ids ?: [$cycle->currency_id]), true)) {
+                throw ValidationException::withMessages(["items.{$index}.currency_id" => 'ارز این ردیف در ارزهای دوره مالی انتخاب نشده است.']);
+            }
             $activityUnitId = $activityUnits->get($item['activity_id']);
             if ($activityUnitId === null || (int) $activityUnitId !== (int) $data['organizational_unit_id']) {
-                throw ValidationException::withMessages(["items.{$index}.activity_id" => 'فعالیت انتخاب‌شده به واحد سازمانی دیگری تعلق دارد.']);
+                throw ValidationException::withMessages(["items.{$index}.activity_id" => 'ظپط¹ط§ظ„غŒطھ ط§ظ†طھط®ط§ط¨â€Œط´ط¯ظ‡ ط¨ظ‡ ظˆط§ط­ط¯ ط³ط§ط²ظ…ط§ظ†غŒ ط¯غŒع¯ط±غŒ طھط¹ظ„ظ‚ ط¯ط§ط±ط¯.']);
             }
         }
 
@@ -456,7 +523,7 @@ class BudgetPlanningController extends Controller
     {
         $belongs = BudgetScenario::query()->whereKey($scenarioId)->where('budget_version_id', $versionId)->exists();
         if (!$belongs) {
-            throw ValidationException::withMessages(['budget_scenario_id' => 'سناریوی انتخاب‌شده متعلق به نسخه انتخابی نیست.']);
+            throw ValidationException::withMessages(['budget_scenario_id' => 'ط³ظ†ط§ط±غŒظˆغŒ ط§ظ†طھط®ط§ط¨â€Œط´ط¯ظ‡ ظ…طھط¹ظ„ظ‚ ط¨ظ‡ ظ†ط³ط®ظ‡ ط§ظ†طھط®ط§ط¨غŒ ظ†غŒط³طھ.']);
         }
     }
 
@@ -470,21 +537,22 @@ class BudgetPlanningController extends Controller
             $allocations = $item['periods'];
             unset($item['periods']);
             if (count($allocations) !== count($cyclePeriods)) {
-                throw ValidationException::withMessages(["items.{$index}.periods" => 'برای هر ردیف باید به تعداد ماه‌های دوره، مبلغ وارد شود.']);
+                throw ValidationException::withMessages(["items.{$index}.periods" => 'ط¨ط±ط§غŒ ظ‡ط± ط±ط¯غŒظپ ط¨ط§غŒط¯ ط¨ظ‡ طھط¹ط¯ط§ط¯ ظ…ط§ظ‡â€Œظ‡ط§غŒ ط¯ظˆط±ظ‡طŒ ظ…ط¨ظ„ط؛ ظˆط§ط±ط¯ ط´ظˆط¯.']);
             }
 
             $allocationsByNumber = collect($allocations)->keyBy('period_number');
             if ($allocationsByNumber->count() !== count($cyclePeriods)) {
-                throw ValidationException::withMessages(["items.{$index}.periods" => 'شماره ماه‌ها باید کامل و بدون تکرار باشند.']);
+                throw ValidationException::withMessages(["items.{$index}.periods" => 'ط´ظ…ط§ط±ظ‡ ظ…ط§ظ‡â€Œظ‡ط§ ط¨ط§غŒط¯ ع©ط§ظ…ظ„ ظˆ ط¨ط¯ظˆظ† طھع©ط±ط§ط± ط¨ط§ط´ظ†ط¯.']);
             }
 
             $amount = round((float) $item['quantity'] * (float) $item['unit_price'], 2);
             if (!is_finite($amount) || $amount > 9999999999999999.99) {
-                throw ValidationException::withMessages(["items.{$index}.unit_price" => 'مبلغ این ردیف از حد مجاز بیشتر است.']);
+                throw ValidationException::withMessages(["items.{$index}.unit_price" => 'ظ…ط¨ظ„ط؛ ط§غŒظ† ط±ط¯غŒظپ ط§ط² ط­ط¯ ظ…ط¬ط§ط² ط¨غŒط´طھط± ط§ط³طھ.']);
             }
             $total += $amount;
             $proposalItem = $proposal->items()->create([
                 'sort_order' => $index,
+                'currency_id' => $item['currency_id'] ?? $cycle->currency_id,
                 'activity_id' => $item['activity_id'],
                 'title' => $item['title'],
                 'description' => $item['description'] ?? null,
@@ -497,7 +565,7 @@ class BudgetPlanningController extends Controller
             foreach ($cyclePeriods as $period) {
                 $allocation = $allocationsByNumber->get($period['period_number']);
                 if (!$allocation) {
-                    throw ValidationException::withMessages(["items.{$index}.periods" => 'تخصیص مبلغ برای همه ماه‌های دوره الزامی است.']);
+                    throw ValidationException::withMessages(["items.{$index}.periods" => 'طھط®طµغŒطµ ظ…ط¨ظ„ط؛ ط¨ط±ط§غŒ ظ‡ظ…ظ‡ ظ…ط§ظ‡â€Œظ‡ط§غŒ ط¯ظˆط±ظ‡ ط§ظ„ط²ط§ظ…غŒ ط§ط³طھ.']);
                 }
                 $proposalItem->periods()->create([
                     'period_number' => $period['period_number'],
@@ -509,7 +577,7 @@ class BudgetPlanningController extends Controller
         }
 
         if (!is_finite($total) || $total > 9999999999999999.99) {
-            throw ValidationException::withMessages(['items' => 'جمع ردیف‌ها از حد مجاز مبلغ پیشنهاد بیشتر است.']);
+            throw ValidationException::withMessages(['items' => 'ط¬ظ…ط¹ ط±ط¯غŒظپâ€Œظ‡ط§ ط§ط² ط­ط¯ ظ…ط¬ط§ط² ظ…ط¨ظ„ط؛ ظ¾غŒط´ظ†ظ‡ط§ط¯ ط¨غŒط´طھط± ط§ط³طھ.']);
         }
 
         $proposal->update(['requested_amount' => number_format($total, 2, '.', '')]);
@@ -519,7 +587,7 @@ class BudgetPlanningController extends Controller
     {
         $items = $proposal->items()->with('periods')->get();
         if ($items->isEmpty()) {
-            throw ValidationException::withMessages(['items' => 'پیشنهاد باید دست‌کم یک ردیف جزئیات داشته باشد.']);
+            throw ValidationException::withMessages(['items' => 'ظ¾غŒط´ظ†ظ‡ط§ط¯ ط¨ط§غŒط¯ ط¯ط³طھâ€Œع©ظ… غŒع© ط±ط¯غŒظپ ط¬ط²ط¦غŒط§طھ ط¯ط§ط´طھظ‡ ط¨ط§ط´ط¯.']);
         }
 
         $proposalItemsTotal = 0;
@@ -528,13 +596,13 @@ class BudgetPlanningController extends Controller
             $allocatedCents = $item->periods->sum(fn ($period) => $this->moneyToCents($period->amount));
             if ($allocatedCents !== $this->moneyToCents($item->amount)) {
                 throw ValidationException::withMessages([
-                    'items' => "جمع تخصیص‌های ماهانه ردیف «{$item->title}» باید با مبلغ همان ردیف برابر باشد.",
+                    'items' => "ط¬ظ…ط¹ طھط®طµغŒطµâ€Œظ‡ط§غŒ ظ…ط§ظ‡ط§ظ†ظ‡ ط±ط¯غŒظپ آ«{$item->title}آ» ط¨ط§غŒط¯ ط¨ط§ ظ…ط¨ظ„ط؛ ظ‡ظ…ط§ظ† ط±ط¯غŒظپ ط¨ط±ط§ط¨ط± ط¨ط§ط´ط¯.",
                 ]);
             }
         }
 
         if ($proposalItemsTotal !== $this->moneyToCents($proposal->requested_amount)) {
-            throw ValidationException::withMessages(['items' => 'جمع ردیف‌ها با مبلغ کل پیشنهاد سازگار نیست.']);
+            throw ValidationException::withMessages(['items' => 'ط¬ظ…ط¹ ط±ط¯غŒظپâ€Œظ‡ط§ ط¨ط§ ظ…ط¨ظ„ط؛ ع©ظ„ ظ¾غŒط´ظ†ظ‡ط§ط¯ ط³ط§ط²ع¯ط§ط± ظ†غŒط³طھ.']);
         }
     }
 
@@ -549,7 +617,7 @@ class BudgetPlanningController extends Controller
         $startGregorian = $cycle->starts_on->toDateString();
         $endGregorian = $cycle->ends_on->toDateString();
         if ($endGregorian <= $startGregorian) {
-            throw ValidationException::withMessages(['ends_on' => 'تاریخ پایان باید بعد از تاریخ شروع باشد تا بازه‌های ماهانه ساخته شوند.']);
+            throw ValidationException::withMessages(['ends_on' => 'طھط§ط±غŒط® ظ¾ط§غŒط§ظ† ط¨ط§غŒط¯ ط¨ط¹ط¯ ط§ط² طھط§ط±غŒط® ط´ط±ظˆط¹ ط¨ط§ط´ط¯ طھط§ ط¨ط§ط²ظ‡â€Œظ‡ط§غŒ ظ…ط§ظ‡ط§ظ†ظ‡ ط³ط§ط®طھظ‡ ط´ظˆظ†ط¯.']);
         }
 
         $periods = [];
@@ -641,6 +709,6 @@ class BudgetPlanningController extends Controller
         }
 
         $assignedUnitId = $request->user()->employeePosition?->organizational_unit_id;
-        abort_unless($assignedUnitId && (int) $assignedUnitId === (int) $unitId, 403, 'فقط برای واحد سازمانی خودتان می‌توانید پیشنهاد ثبت یا ویرایش کنید.');
+        abort_unless($assignedUnitId && (int) $assignedUnitId === (int) $unitId, 403, 'ظپظ‚ط· ط¨ط±ط§غŒ ظˆط§ط­ط¯ ط³ط§ط²ظ…ط§ظ†غŒ ط®ظˆط¯طھط§ظ† ظ…غŒâ€Œطھظˆط§ظ†غŒط¯ ظ¾غŒط´ظ†ظ‡ط§ط¯ ط«ط¨طھ غŒط§ ظˆغŒط±ط§غŒط´ ع©ظ†غŒط¯.');
     }
 }

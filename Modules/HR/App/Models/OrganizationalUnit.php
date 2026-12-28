@@ -10,6 +10,7 @@ class OrganizationalUnit extends Model
 {
     protected $fillable = [
         'gt_department_id',
+        'external_org_id',
         'code',
         'title',
         'parent_id',
