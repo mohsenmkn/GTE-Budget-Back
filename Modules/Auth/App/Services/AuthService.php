@@ -29,13 +29,13 @@ class AuthService
 
         if (!$user || !Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages([
-                'mobile' => ['ط´ظ…ط§ط±ظ‡ ظ…ظˆط¨ط§غŒظ„ غŒط§ ع©ظ„ظ…ظ‡ ط¹ط¨ظˆط± ط§ط´طھط¨ط§ظ‡ ط§ط³طھ.'],
+                'mobile' => ['شماره موبایل یا کلمه عبور اشتباه است.'],
             ]);
         }
 
         if (!$user->canLogin() || !$this->budgetAccess->canUseSupervisorAuth($user)) {
             throw ValidationException::withMessages([
-                'mobile' => ['ط§غŒظ† ط­ط³ط§ط¨ ط§ط¬ط§ط²ظ‡ ظˆط±ظˆط¯ ط¨ظ‡ ط³ط§ظ…ط§ظ†ظ‡ ط±ط§ ظ†ط¯ط§ط±ط¯.'],
+                'mobile' => ['شماره موبایل یا کلمه عبور اشتباه است.'],
             ]);
         }
 
@@ -332,3 +332,4 @@ class AuthService
         ];
     } */
 }
+
