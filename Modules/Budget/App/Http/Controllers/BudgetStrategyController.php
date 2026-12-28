@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -42,11 +43,22 @@ class BudgetStrategyController extends Controller
         return response()->json(['data' => $tree]);
     }
 
+    public function nextCode(Request $request, string $entity): JsonResponse
+    {
+        $definition = $this->definition($entity);
+        $parentId = $definition['parent'] ? $request->integer('parent_id') : null;
+        return response()->json(['data' => ['code' => $this->nextGeneratedCode($definition, $parentId)]]);
+    }
+
     public function store(Request $request, string $entity): JsonResponse
     {
         $definition = $this->definition($entity);
-        $data = $this->validateEntity($request, $definition);
-        $record = $definition['model']::query()->create($data);
+        $record = DB::transaction(function () use ($request, $definition) {
+            $data = $this->validateEntity($request, $definition);
+            $parentId = $definition['parent'] ? ($data[$definition['parent']] ?? null) : null;
+            $data['code'] = $this->nextGeneratedCode($definition, $parentId, true);
+            return $definition['model']::query()->create($data);
+        });
 
         return response()->json(['data' => $record], 201);
     }
@@ -97,13 +109,7 @@ class BudgetStrategyController extends Controller
             $request->merge($normalized);
         }
 
-        $uniqueCode = Rule::unique($definition['table'], 'code');
-        if ($instance) {
-            $uniqueCode->ignore($instance->getKey());
-        }
-
         $rules = [
-            'code' => ['required', 'string', 'max:50', $uniqueCode],
             'title' => ['required', 'string', 'max:180'],
             'description' => ['nullable', 'string', 'max:5000'],
             'is_active' => ['sometimes', 'boolean'],
@@ -134,6 +140,11 @@ class BudgetStrategyController extends Controller
         }
 
         $data = Validator::make($request->all(), $rules)->validate();
+        unset($data['code']);
+        if ($instance && $definition['parent'] && $request->exists($definition['parent'])
+            && (int) $request->input($definition['parent']) !== (int) $instance->{$definition['parent']}) {
+            throw ValidationException::withMessages([$definition['parent'] => 'والد یک مورد ثبت‌شده قابل تغییر نیست.']);
+        }
         if (!empty($data['starts_on']) && !empty($data['ends_on']) && $data['ends_on'] < $data['starts_on']) {
             throw ValidationException::withMessages(['ends_on' => 'تاریخ پایان نمی‌تواند پیش از تاریخ شروع باشد.']);
         }
@@ -181,5 +192,37 @@ class BudgetStrategyController extends Controller
     {
         abort_unless(isset(self::ENTITIES[$entity]), 404, 'نوع اطلاعات راهبردی معتبر نیست.');
         return self::ENTITIES[$entity];
+    }
+
+    private function nextGeneratedCode(array $definition, ?int $parentId, bool $lock = false): string
+    {
+        $models = [$definition['model']];
+        $prefix = null;
+        if ($definition['parent']) {
+            $parentModel = match ($definition['parent_table']) {
+                'budget_strategies' => BudgetStrategy::class,
+                'budget_objectives' => BudgetObjective::class,
+                'budget_programs' => BudgetProgram::class,
+                'budget_projects' => BudgetProject::class,
+            };
+            $parentQuery = $parentModel::query();
+            if ($lock) $parentQuery->lockForUpdate();
+            $parent = $parentQuery->findOrFail($parentId);
+            $prefix = $parent->code;
+            if ($definition['parent_table'] === 'budget_objectives') {
+                $models = [BudgetKpi::class, BudgetProgram::class];
+            }
+        }
+        $max = 0;
+        foreach ($models as $model) {
+            $query = $model::query()->select('code');
+            if ($lock) $query->lockForUpdate();
+            if ($prefix !== null) $query->where('code', 'like', $prefix . '.%');
+            foreach ($query->pluck('code') as $code) {
+                $pattern = $prefix === null ? '/^(\d{3})$/' : '/^' . preg_quote($prefix, '/') . '\.(\d{3})$/';
+                if (preg_match($pattern, (string) $code, $matches)) $max = max($max, (int) $matches[1]);
+            }
+        }
+        return ($prefix === null ? '' : $prefix . '.') . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
     }
 }

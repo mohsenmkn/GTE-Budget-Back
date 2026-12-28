@@ -28,6 +28,8 @@ Route::middleware(['auth:sanctum', 'user.can_login', 'permission:budget.access.e
             ->middleware('permission:budget.reports.read');
         Route::get('/strategic-plans/tree', [BudgetStrategyController::class, 'tree'])
             ->middleware('permission:budget.strategy.read');
+        Route::get('/strategic-plans/{entity}/next-code', [BudgetStrategyController::class, 'nextCode'])
+            ->middleware('permission:budget.strategy.create');
         Route::post('/strategic-plans/{entity}', [BudgetStrategyController::class, 'store'])
             ->middleware('permission:budget.strategy.create');
         Route::put('/strategic-plans/{entity}/{record}', [BudgetStrategyController::class, 'update'])
