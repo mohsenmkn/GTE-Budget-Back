@@ -95,7 +95,7 @@ return [
 
         'gtarabar' => [
             'driver'   => 'sqlsrv',
-            'host'     => env('GTARABAR_HOST', '127.0.0.1'),
+            'host'     => env('GTARABAR_HOST', '172.31.5.101'),
             'port'     => env('GTARABAR_PORT', '1433'),
             'database' => env('GTARABAR_DATABASE', 'Gtarabar'),
             'username' => env('GTARABAR_USERNAME', 'Karimi_read'),
